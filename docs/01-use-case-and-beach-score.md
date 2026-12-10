@@ -240,14 +240,15 @@ Store as `public/data/beaches.json`. **Coordinates below are approximate and mus
 | `naples` | Naples Beach (Gulf coast) | Collier | 26.14, −81.81 |
 | `key-west` | Smathers Beach (Key West) | Monroe | 24.55, −81.77 |
 
-Schema: `{ id, name, county, coast: "atlantic"|"gulf", lat, lon, marineLat, marineLon, nwsZone?, notes? }`. `nwsZone` (e.g. a coastal Miami-Dade zone) is a placeholder for a future NWS rip-current integration (§6).
+Schema: `{ id, name, county, coast: "atlantic"|"gulf", lat, lon, marineLat, marineLon, nwsSurfZoneUrl, notes? }`. `nwsSurfZoneUrl` is the official NWS beach/surf-zone forecast page for that beach's county (NWS Miami for Palm Beach, Broward and Miami-Dade; NWS Key West for Monroe; the Gulf-coast office for Collier). Check each URL before release (§6).
 
 ## 6. Rip currents: the missing piece
 
-Open-Meteo has no rip-current product. Options, in order of preference:
+Open-Meteo has no rip-current product.
 
-1. **v1:** link "Official rip current forecast" to the NWS Miami Surf Zone Forecast for the beach's county, and always show "Swim near a lifeguard; obey beach flags."
-2. **v2:** NWS API `https://api.weather.gov/alerts/active/zone/{zoneId}` for Rip Current Statements / High Surf Advisories. The NWS asks for a descriptive `User-Agent` with contact details, and community reports say browsers can't set that header (CORS preflight). So this call belongs in a **Netlify Function with caching** (Netlify Blobs, about 15 min), which also fits the NWS's request to identify the app. *Needs verification against weather.gov docs before building; api.weather.gov was not in this research session's allow-list.*
+**Decision [D-002](decisions.md): no rip-current proxy. Link out to the National Weather Service.** The details screen shows an external link, "Official rip current forecast (National Weather Service)", to the beach's `nwsSurfZoneUrl`, and always shows "Swim near a lifeguard and obey beach flags." The app never calls `api.weather.gov`.
+
+*Rejected option (kept for the record):* NWS API `https://api.weather.gov/alerts/active/zone/{zoneId}` for Rip Current Statements / High Surf Advisories. The NWS asks for a descriptive `User-Agent` with contact details, and community reports say browsers can't set that header (CORS preflight). So this call belongs in a **Netlify Function with caching** (Netlify Blobs, about 15 min), which also fits the NWS's request to identify the app. *Needs verification against weather.gov docs before building; api.weather.gov was not in this research session's allow-list.*
 
 ## Sources
 

@@ -37,7 +37,7 @@ Playwright notes: run with `--trace off` by default (turn on traces only to debu
 - Content containing `sk-ant-…`, `github_pat_…` or `process.env` inside `src/**` → rejected.
 - Approve twice concurrently → exactly one commit.
 - Background job retried by Netlify → does not run twice (conditional write).
-- Build output scan: no `ANTHROPIC`/`GITHUB_TOKEN` strings in `dist/` (in addition to Netlify secret scanning).
+- Build output scan: no `ANTHROPIC`/`GITHUB_TOKEN` strings in `dist/` (our own scan; Netlify secret scanning is not on the Free plan, D-004).
 
 ## 2. Accessibility target: WCAG 2.2 AA
 

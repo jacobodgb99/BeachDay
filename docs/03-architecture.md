@@ -6,7 +6,7 @@
 
 1. **Static first.** The forecast UI is plain static files served from Netlify's CDN. No server is needed to show a forecast.
 2. **The browser calls Open-Meteo directly.** Open-Meteo is keyless, sends `access-control-allow-origin: *`, and its free-tier limits are **per IP**; its terms warn that apps on **Netlify** "might be rate-limited earlier than expected" because many sites share egress IPs. Calling it from Functions would funnel every user through Netlify's IPs and cost function invocations. (See `01-use-case-and-beach-score.md` §2.4.)
-3. **Functions only for things that need a secret or server trust:** the Agent Console (Claude API key, GitHub token, password check), and later NWS alerts (needs a `User-Agent`, see doc 01 §6).
+3. **Functions only for things that need a secret or server trust:** the Agent Console (Claude API key, GitHub token, password check). Nothing else: rip-current info is an external link to the NWS, not a proxy ([D-002](decisions.md)).
 4. **No secrets in the browser, ever.** Keys live in Netlify environment variables scoped to **Functions** and marked **secret**.
 5. **Framework-light.** Vite + TypeScript with no UI framework (or a tiny one such as Preact) keeps the bundle small for phones and makes a later Capacitor wrap trivial. A heavy SSR framework isn't needed.
 
@@ -84,9 +84,9 @@ export const config: Config = {
 
 - **Streaming:** return a `Response` whose body is a `ReadableStream` (e.g. `text/event-stream`).
 - **Background:** `export const config = { background: true, path: "/api/agent-run" }` (the older `-background` filename suffix still works). Background functions **can't stream** and their return value is discarded, so write results somewhere (Blobs) and let the client poll.
-- **Environment variables:** read with `process.env.NAME` (or `Netlify.env.get`). **Variables declared in `netlify.toml` are not available to Functions**: set secrets in the UI/CLI/API with scope **Functions**. Values up to 5,000 characters.
-- **Secrets Controller:** mark `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` and `SESSION_SECRET` as **"Contains secret values"**. They become write-only, and **secret scanning fails the build** if a value shows up in repo code or build output, a safety net against agents accidentally bundling a key into the front end.
-- **Rate limiting in code** (`config.rateLimit`) works on **all plans** for functions/edge functions/redirects; it aggregates per IP+domain; window up to **180 s**; enforcement can lag **up to 10 s**. The action is a 429 or a rewrite. Per-domain fair-share needs Enterprise.
+- **Environment variables:** read with `process.env.NAME` (or `Netlify.env.get`). **Variables declared in `netlify.toml` are not available to Functions**: set secrets in the UI/CLI/API. Values up to 5,000 characters. **On the Free plan ([D-004](decisions.md)) variables can't be scoped:** every variable is visible to builds *and* Functions (scopes are Pro+).
+- **Secrets Controller** (secret values are write-only, and **secret scanning fails the build** if a value appears in repo code or build output) is a **Personal+** feature and **not available on Free** ([D-004](decisions.md)). We replace it with **our own post-build scan** (`npm run build` ends with a script that fails if any secret env value or a known key prefix such as `sk-ant-` or `github_pat_` appears in `dist/`). Mark the variables secret if the plan is upgraded.
+- **Rate limiting in code** (`config.rateLimit`) works on **all plans** for functions/edge functions/redirects; it aggregates per IP+domain; window up to **180 s**; enforcement can lag **up to 10 s**. The action is a 429 or a rewrite. Per-domain fair-share needs Enterprise. **The Free plan allows only 2 code-based rules per project** ([D-004](decisions.md)): one on `/api/session`, one on the Function that serves `/api/chat` and `/api/jobs`. Every other limit is an app-level counter in Blobs.
 - **Region:** optional `region` per function; default is fine (the Anthropic and GitHub APIs are global).
 - **Bundling files into a function:** `[functions] included_files = [".claude/agents/*.md"]` in `netlify.toml` lets `agents.mts` read the agent definitions at runtime (or generate `agents.json` at build time; see doc 04).
 
@@ -142,11 +142,13 @@ The CSP's `connect-src` deliberately lists only Open-Meteo hosts and our own ori
 
 - **Continuous deployment:** connect the GitHub repo in Netlify; each push to `main` builds and publishes production, and PRs get **Deploy Previews**. An approved agent change committed to `main` therefore **redeploys automatically**, with no build hook needed.
 - **Build hooks** (`POST https://api.netlify.com/build_hooks/{id}`, optional `trigger_branch`, `trigger_title`, `clear_cache`) are only needed to rebuild *without* a commit. Treat the hook URL as a secret.
-- **Skipping deploys:** `[skip ci]` or `[skip netlify]` in a commit message skips the deploy. Agents must **not** add it to approved changes (the user expects the redeploy); it's useful for docs-only commits.
-- **Rollback:** Netlify keeps previous deploys; "Publish deploy" on an older one is the instant rollback if an approved change breaks production. Also keep `git revert` available through the console (doc 04).
-- **Optional safer mode:** commit approved changes to a branch and open a PR → Deploy Preview → merge. Slower, but a broken change never hits production first. Decision for the team (doc 04 §5).
+- **Skipping deploys:** `[skip ci]` or `[skip netlify]` in a commit message skips the deploy. Agents must **not** add it to approved changes that change the app (the user expects the redeploy). On the Free plan every production deploy costs **15 of 300 monthly credits**, so docs-only commits should skip, and `netlify.toml` gets a `[build] ignore` command that stops the build (exit code 0) when only `docs/**`, `.claude/**`, `*.md` or `tests/**` changed ([D-004](decisions.md)).
+- **Rollback:** Netlify keeps previous deploys; "Publish deploy" on an older one is the instant rollback if an approved change breaks production (rollbacks cost no credits). Also keep `git revert` available through the console (doc 04).
+- **Approve commits straight to `main`** ([D-003](decisions.md)). There's no branch/PR/Deploy Preview step for console changes.
 
 ## 7. Environment variables
+
+Scopes and the "secret" flag need Pro / Personal plans. On Free ([D-004](decisions.md)) every variable is visible to builds and Functions; the columns show the target settings after an upgrade.
 
 | Name | Scope | Secret | Purpose |
 |---|---|---|---|
@@ -159,7 +161,7 @@ The CSP's `connect-src` deliberately lists only Open-Meteo hosts and our own ori
 | `CLAUDE_MODEL_DEFAULT` | Functions | — | e.g. `claude-opus-5-5` |
 | `AGENT_DAILY_TOKEN_BUDGET` | Functions | — | spend guardrail |
 
-Use different values for Deploy Previews (Netlify supports per-context values), e.g. disable the commit path in previews.
+Use different values for Deploy Previews (Netlify supports per-context values). Regardless of values, the approve Function refuses to commit unless `context.deploy.context === "production"` ([D-003](decisions.md)).
 
 ## 8. Front-end data flow (forecast)
 
@@ -180,6 +182,7 @@ Use different values for Deploy Previews (Netlify supports per-context values), 
 - Netlify Blobs: <https://docs.netlify.com/build/data-and-storage/netlify-blobs/>
 - Rate limiting: <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/>
 - File-based configuration (`netlify.toml`): <https://docs.netlify.com/build/configure-builds/file-based-configuration/> · Headers: <https://docs.netlify.com/manage/routing/headers/> · Redirects: <https://docs.netlify.com/manage/routing/redirects/overview/>
+- How credits work (Free plan: 300 credits, 15 per production deploy): <https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/how-credits-work/> · Ignore builds: <https://docs.netlify.com/build/configure-builds/ignore-builds/>
 - Build hooks: <https://docs.netlify.com/build/configure-builds/build-hooks/> · Manage deploys (skip/rollback): <https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/> · Deploy overview: <https://docs.netlify.com/deploy/deploy-overview/>
 - Netlify docs index for agents: <https://docs.netlify.com/llms.txt> (append `.md` to any docs URL for Markdown)
 - Open-Meteo terms (Netlify rate-limit note): <https://open-meteo.com/en/terms>

@@ -1,6 +1,6 @@
 # Beach Day: expert roster (agents)
 
-> **Decision (locked):** Beach Day is a PWA on Netlify, with a static front end and Netlify Functions for the Claude and GitHub calls. There are no other servers.
+> **Decisions (locked, see [decisions.md](decisions.md)):** Beach Day is a PWA on Netlify, with a static front end and Netlify Functions for the Claude and GitHub calls, and no other servers (D-001). No rip-current proxy (D-002). Approve commits straight to `main` (D-003). Netlify Free plan (D-004). Fine-grained PAT (D-005).
 > This roster lists the agents needed to design, build, test and deploy the app, and to run its Agent Console. Each agent will live as a file in `.claude/agents/<name>.md` (format: [04-agent-console.md §2](04-agent-console.md)).
 
 ## 1. The team
@@ -84,7 +84,7 @@ Agent abbreviations: **ORC** orchestrator · **META** meta-agent-builder · **AR
 | # | Skill | What it covers | Owner ● | Shared by ○ |
 |---|---|---|---|---|
 | P1 | **Netlify platform** | `netlify.toml`, builds and Node versions, continuous deployment, deploy previews, build hooks, `[skip ci]`, rollback, Functions config (`path`, `rateLimit`, `background`, `included_files`), Blobs, `netlify dev` | NET | ACE, ARC, PWA, QA |
-| P2 | **Secrets and configuration management** | Function-scoped environment variables, Secrets Controller and secret scanning, per-context values (production vs previews), rotation, nothing secret in `VITE_*` | NET | SEC, ACE |
+| P2 | **Secrets and configuration management** | Environment variables (unscoped on the Free plan), our own post-build secret scan (no Secrets Controller on Free), per-context values (production vs previews), PAT rotation, nothing secret in `VITE_*`, Netlify credit budget | NET | SEC, ACE |
 | P3 | **Observability and incident response** | Function logs, error budgets, version endpoint (`/version.json`), smoke tests after deploy, rollback playbook | NET | QA, ACE, ORC |
 
 ### 2.4 Security skills

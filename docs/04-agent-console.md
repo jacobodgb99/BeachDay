@@ -157,7 +157,7 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 
 **Review UI:** a unified diff per file (computed server-side against `baseSha`), the agent's summary, file count, a **"touches sensitive paths: none"** badge and the CI hint "Netlify will redeploy production". Buttons: **Approve & deploy**, **Reject**, **Ask agent to revise** (new job with feedback).
 
-**`POST /api/proposals/{id}/approve`** (auth + CSRF + rate limit):
+**`POST /api/proposals/{id}/approve`** (auth + CSRF + rate limit). Commits go **straight to `main`** ([D-003](decisions.md)). The Function refuses unless `context.deploy.context === "production"`, so Deploy Previews never commit, and it checks the credit budget first ([D-004](decisions.md)):
 1. Load the proposal (strong read); it must be `pending`; set `approving` with an ETag-conditional write (no double approve).
 2. **Re-validate everything server-side**: allow-list, deny-list, sizes, secret scan. Never trust the earlier check or the browser.
 3. **Staleness:** get `main` HEAD. If it moved past `baseSha` and any proposed path changed since `baseSha` (compare commits), mark `stale` and ask the agent to rebase (new job). If unrelated paths changed, commit on top of the new HEAD.
@@ -178,7 +178,7 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 | Threat | Mitigation |
 |---|---|
 | Stranger finds `/console/` and burns the Claude budget or pushes code | Password gate on **every** `/api/*` endpoint (not just the page), login rate limit and lockout, Netlify rate limits, daily token budget |
-| API key or GitHub token leaks to the browser or the repo | Keys only in Function-scoped, **secret**-marked env vars; Netlify **secret scanning** fails builds that contain them; CSP `connect-src` excludes Anthropic/GitHub; errors never echo upstream bodies; tokens never logged |
+| API key or GitHub token leaks to the browser or the repo | Keys only in Netlify env vars (on Free they're visible to builds too, [D-004](decisions.md)); **our own post-build secret scan** fails builds whose `dist/` contains them; CSP `connect-src` excludes Anthropic/GitHub; errors never echo upstream bodies; tokens never logged |
 | **Prompt injection** (in repo files, user text or tool output) makes an agent write malicious code (e.g. exfiltrate data, edit a Function to dump env vars) | The model **can't commit**; the **path allow-list** forbids `netlify/functions/**`, `netlify.toml`, `package*.json`, `.github/**`, `.claude/**`, `_headers` and other server/config paths; the human reviews the full diff; server-side re-validation at approve time |
 | Compromised or over-broad GitHub token | **Fine-grained PAT**: only this repo, Contents read/write only, short expiry; optional push ruleset restricting paths |
 | CSRF (another site makes the logged-in browser approve) | `SameSite=Strict` cookie, `Origin` check on all POSTs, custom header `X-Console: 1` (forces a CORS preflight), no CORS headers on `/api/*` |
@@ -187,19 +187,21 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 
 ### 5.2 Password gate
 
-- Netlify's built-in **Password Protection** (shared password / team login) is a Pro/Enterprise feature; on Credit-based Free/Personal/Pro plans the UI replaces it with **Project visibility** (private = Netlify team login). It protects pages, but we **still need our own check in every Function**, because Functions must reject unauthenticated calls themselves. If the whole site should stay public (the beach app is public!), site-wide protection isn't an option anyway.
+- We're on the **Netlify Free plan** ([D-004](decisions.md)), so the built-in options don't apply. Netlify's built-in **Password Protection** (shared password / team login) is a Pro/Enterprise feature; on Credit-based Free/Personal/Pro plans the UI replaces it with **Project visibility** (private = Netlify team login). It protects pages, but we **still need our own check in every Function**, because Functions must reject unauthenticated calls themselves. If the whole site should stay public (the beach app is public!), site-wide protection isn't an option anyway.
 - Our gate: `POST /api/session {password}` → compare against `CONSOLE_PASSWORD_HASH` (scrypt via `node:crypto` `scryptSync` + `timingSafeEqual`; store the salt with the hash) → create a random session id in Blobs (`sessions/{id}`, expiry 8–12 h) → cookie `bd_session=<id>.<HMAC(SESSION_SECRET)>; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=43200`.
-- Login throttling: Netlify `rateLimit` (e.g. 5 requests / 60 s per IP on `/api/session`) **plus** a failed-attempt counter in Blobs (lock out for 15 min after 10 failures) because Netlify's enforcement can lag up to 10 s.
+- Login throttling: Netlify `rateLimit` (5 requests / 60 s per IP on `/api/session`; this is one of the Free plan's two rules) **plus** a failed-attempt counter in Blobs (lock out for 15 min after 10 failures) because Netlify's enforcement can lag up to 10 s.
 - Logout deletes the Blobs session. Password: ≥ 16 random characters, stored only in the user's password manager. Accessibility: allow paste and password managers (WCAG 2.2 SC 3.3.8 Accessible Authentication).
 - Upgrade path if more people need access: OAuth (e.g. GitHub login restricted to an allow-list of usernames).
 
 ### 5.3 GitHub token: fine-grained PAT, one repo
 
+**Decision [D-005](decisions.md): use a fine-grained personal access token** (not a GitHub App).
+
 Create at GitHub → Settings → Developer settings → **Fine-grained tokens**:
 - **Resource owner:** the account that owns `BeachDay`. **Repository access: "Only select repositories" → `BeachDay`** (GitHub: "choose the minimal repository access that meets your needs").
 - **Permissions:** Repository → **Contents: Read and write** (needed for "create or update file contents", trees, commits and refs). **Metadata: Read** is added automatically. Nothing else, and in particular **not Workflows**: GitHub requires the Workflows permission to modify `.github/workflows`, so leaving it off is a second barrier against CI tampering.
 - **Expiration:** set one (90 days; GitHub "highly recommends" an expiration; the maximum is 366 days or none). Add a calendar reminder to rotate; the console shows a banner when GitHub returns 401.
-- Limits: fine-grained PATs are tied to the user and **can't contribute to repos where the user is only an outside collaborator**, so the owner should create it. GitHub recommends **GitHub Apps** for long-lived integrations: a single-repo GitHub App with Contents write is the more robust upgrade (short-lived installation tokens, not tied to a person).
+- Limits: fine-grained PATs are tied to the user and **can't contribute to repos where the user is only an outside collaborator**, so the owner should create it. GitHub recommends **GitHub Apps** for long-lived integrations; that's the upgrade path if D-005 is revisited.
 - Rate limits: 5,000 requests/hour for a PAT; **secondary limits**: ≤ 100 concurrent requests, ≤ 80 content-creating requests/minute and ≤ 500/hour; GitHub asks for **serial** mutating requests with ~1 s between them, and honouring `retry-after` (else wait ≥ 1 min, exponential backoff).
 - Optional defence in depth: a **push ruleset** on `main` with "Restrict file paths" (fnmatch, e.g. `netlify/functions/**`, `.github/**`), with bypass for the repo admin only. Check that rulesets with push rules are available for this repo's plan before relying on it.
 
@@ -228,8 +230,9 @@ Rationale: anything that runs **server-side or at build time** (Functions, `netl
 
 | Layer | Limit (starting values) |
 |---|---|
-| Netlify `rateLimit` per function (per IP+domain, window ≤ 180 s) | `/api/session` 5/min · `/api/chat` 20/min · `/api/jobs` 5/min · `/api/proposals/*` 20/min · `/api/agents` 60/min |
-| App-level (Blobs counters, strong consistency) | per session: ≤ 2 running jobs; daily token budget `AGENT_DAILY_TOKEN_BUDGET` from `usage.input_tokens + output_tokens` |
+| Netlify `rateLimit` (per IP+domain, window ≤ 180 s; **Free plan: 2 rules**, [D-004](decisions.md)) | `/api/session` 5/min · one Function serving `/api/chat` + `/api/jobs` 20/min |
+| App-level (Blobs counters, strong consistency) | `/api/jobs` 5/min · `/api/proposals/*` 20/min · `/api/agents` 60/min; per session ≤ 2 running jobs; ≤ 10 jobs/day; daily token budget `AGENT_DAILY_TOKEN_BUDGET` from `usage.input_tokens + output_tokens` |
+| **Netlify credits** (Free: 300/month, hard limit; the whole team's sites pause at 0) | Each Approve = 1 production deploy = **15 credits**; background job ≈ 1.7 credits per 10 min. The console shows estimated credits used and deploys this month, double-confirms below ~60 credits left, and refuses to approve below 30 ([D-004](decisions.md)) |
 | Claude API | per-request `max_tokens`; org spend limits in the Claude Console; handle 429 / 529 gracefully |
 | GitHub | serial writes; backoff on 403/429 secondary limits |
 
@@ -240,7 +243,7 @@ Rationale: anything that runs **server-side or at build time** (Functions, `netl
 - [ ] Functions return sanitised errors; logs redact `authorization`, `x-api-key`, cookies.
 - [ ] `agents.json` has no secrets (the system prompts are fine to show logged-in users; don't put secrets in agent files).
 - [ ] Proposal content is rendered as **text** in the diff view (never `innerHTML`), because agent output is untrusted.
-- [ ] Netlify secret scanning is on (automatic once variables are marked secret).
+- [ ] Our post-build secret scan runs in `npm run build` (Netlify secret scanning isn't available on Free, [D-004](decisions.md)).
 
 ## 6. Handling long agent jobs within Netlify's limits (summary)
 
