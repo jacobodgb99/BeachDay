@@ -11,6 +11,7 @@ These docs are the shared context for the team of expert agents that will build 
 | 03 | [Architecture: static Netlify site + Functions](03-architecture.md) | repo layout, `netlify.toml`, functions, Blobs, env vars, deploys |
 | 04 | [Agent Console: chat, proposals, approve → commit → redeploy, security](04-agent-console.md) | console UI, Claude API functions, GitHub commits, auth, rate limits, long jobs |
 | 05 | [Testing and accessibility](05-testing-and-accessibility.md) | tests, CI, WCAG 2.2 AA, device checks |
+| — | [Expert roster (agents and skills)](expert-roster.md) | setting up the agent team, ownership, who to ask |
 
 ## Key decisions (TL;DR)
 
