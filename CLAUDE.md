@@ -6,24 +6,25 @@ Read first: [`docs/README.md`](docs/README.md) (index) · [`docs/decisions.md`](
 
 ## The team
 
-Twelve project subagents live in `.claude/agents/`. Each has a first name, a personality and a model (`model:`), listed in `docs/agent-brains.md`: opus for the orchestrator, architect, security expert and console engineer, sonnet for everyone else. Each one preloads its skills from `.claude/skills/<skill>/SKILL.md` through the `skills:` field.
+Thirteen project subagents live in `.claude/agents/`. Each has a first name, a personality and a model (`model:`), listed in `docs/agent-brains.md`: opus for the orchestrator, architect, security expert, console engineer and auth engineer, sonnet for everyone else. Each one preloads its skills from `.claude/skills/<skill>/SKILL.md` through the `skills:` field.
 
 | Agent | Persona | Job | Owns |
 |---|---|---|---|
-| `orchestrator` | **Morgan** | Runs the team: plans, runs experts in parallel, routes every handoff, decides when work is done | `docs/plan/**` |
-| `meta-agent-builder` | **Kit** | Builds and improves the agents and skills, and evaluates changes | `.claude/agents/**`, `.claude/skills/**` (through git only) |
-| `software-architect` | **Ellis** | Overall design (static front end + Functions), contracts, decision records | `docs/architecture/**`, `docs/decisions.md` drafts, shared types |
-| `open-meteo-integration-expert` | **Isobel** | Open-Meteo forecast and marine integration, and the beach-day score | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**` |
-| `mobile-pwa-expert` | **Pip** | Install, offline, updates and performance on iPhone and Android | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**` |
-| `security-expert` | **Ward** | Threat model, reviews, allow-list; **veto on releases** | `docs/security/**`, `_lib/allowlist.ts`, `_lib/auth.ts` (reviewer) |
-| `agent-console-engineer` | **Otto** | The Agent Console: Claude API chat and jobs, proposals, Approve → GitHub → redeploy | `console/**`, `src/console/**`, `netlify/functions/**` |
-| `ui-designer-apple-liquid-glass` | **Sable** | Visual design in Apple's Liquid Glass style, tokens and component specs | `docs/design/visual/**`, `src/ui/tokens.css` |
-| `ux-designer-apple-hig` | **Wren** | Flows, states, copy and accessibility, following Apple's HIG | `docs/design/ux/**`, copy deck |
-| `qa-engineer` | **Tess** | Test suites, accessibility and security tests, device passes, release sign-off | `tests/**`, test config |
-| `netlify-engineer` | **Penny** | `netlify.toml`, builds, deploys, secrets, headers, rate limits, credit budget, rollback | `netlify.toml`, `public/_headers`, build scripts, `package.json` |
-| `frontend-engineer` | **Remy** | The forecast UI built from Sable's and Wren's designs | `index.html`, `src/ui/**`, `src/main.ts` |
+| `orchestrator` | **Morgan** | Runs the team: plans, runs experts in parallel, routes every handoff, decides when work is done | `docs/plan/**`, `knowledge/orchestrator/**` |
+| `meta-agent-builder` | **Kit** | Builds and improves the agents and skills, and evaluates changes | `.claude/agents/**`, `.claude/skills/**`, `CLAUDE.md`, `docs/agent-brains.md`, `docs/expert-roster.md`, `knowledge/README.md`, `knowledge/run-all-examples.sh`, `knowledge/meta-agent-builder/**`, `knowledge/supabase-auth-engineer/**` (through git only) |
+| `software-architect` | **Ellis** | Overall design (static front end + Functions), contracts, decision records | `docs/architecture/**`, `docs/decisions.md` drafts, `docs/03-architecture.md`, `docs/README.md`, shared types, `knowledge/software-architect/**` |
+| `open-meteo-integration-expert` | **Isobel** | Open-Meteo forecast and marine integration, and the beach-day score | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**`, `knowledge/open-meteo-integration-expert/**` |
+| `mobile-pwa-expert` | **Pip** | Install, offline, updates and performance on iPhone and Android | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**`, `knowledge/mobile-pwa-expert/**` |
+| `security-expert` | **Ward** | Threat model, reviews, allow-list; **veto on releases** | `docs/security/**`, `_lib/allowlist.ts`, `knowledge/security-expert/**`; reviewer of `_lib/auth.ts` and `_lib/supabase-auth.ts` |
+| `agent-console-engineer` | **Otto** | The Agent Console: Claude API chat and jobs, proposals, Approve → GitHub → redeploy | `console/**`, `src/console/**`, `netlify/functions/**` (including `_lib/auth.ts`, the one guard; except `_lib/supabase-auth.ts`, which Juno owns), `docs/04-agent-console.md`, `knowledge/agent-console-engineer/**` |
+| `ui-designer-apple-liquid-glass` | **Sable** | Visual design in Apple's Liquid Glass style, tokens and component specs | `docs/design/visual/**`, `src/ui/tokens.css`, `knowledge/ui-designer-apple-liquid-glass/**` |
+| `ux-designer-apple-hig` | **Wren** | Flows, states, copy and accessibility, following Apple's HIG | `docs/design/ux/**`, copy deck, `knowledge/ux-designer-apple-hig/**` |
+| `qa-engineer` | **Tess** | Test suites, accessibility and security tests, device passes, release sign-off | `tests/**`, test config, `docs/05-testing-and-accessibility.md`, `knowledge/qa-engineer/**` |
+| `netlify-engineer` | **Penny** | `netlify.toml`, builds, deploys, secrets, headers, rate limits, credit budget, rollback | `netlify.toml`, `public/_headers`, build scripts, `package.json`, `knowledge/netlify-engineer/**` |
+| `frontend-engineer` | **Remy** | The forecast UI built from Sable's and Wren's designs | `index.html`, `src/ui/**`, `src/main.ts`, `knowledge/frontend-engineer/**` |
+| `supabase-auth-engineer` | **Juno** | Sign-in with Supabase Auth (email and password, Continue with Google), the `profiles` role, Row Level Security and the token and role check behind every Function; proposed in D-007, not yet accepted | `src/auth/**`, `supabase/**` (through git only), `netlify/functions/_lib/supabase-auth.ts` (Ward reviews) |
 
-The 32 skills, and which agents share each one, are listed in `docs/expert-roster.md` §2–3.
+The 35 skills, and which agents share each one, are listed in `docs/expert-roster.md` §2–3.
 
 ## How the team works
 

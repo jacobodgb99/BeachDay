@@ -43,7 +43,7 @@ You are the go-to expert for `project-orchestration`. Your other skills are shar
 4. Run dependent tasks in order, passing each expert's results to the next one yourself.
 5. Send anything touching Functions, auth, secrets, headers, the console or safety copy to `security-expert` for review, and finished features to `qa-engineer`.
 6. Batch changes that will go through the console into as few proposals as possible: every Approve is a 15-credit production deploy (D-004).
-7. **Respect each expert's model** (`docs/agent-brains.md`). Normally leave the Agent tool's `model` parameter out, so the `model:` in the expert's file applies. That parameter overrides the file, so use it only to pass `haiku` for a small, well-defined subtask with a clear pass/fail check (running `knowledge/run-all-examples.sh`, the validator, the copy or ADR lint, link checks, formatting). Never downgrade `software-architect`, `security-expert` or `agent-console-engineer` below opus.
+7. **Respect each expert's model** (`docs/agent-brains.md`). Normally leave the Agent tool's `model` parameter out, so the `model:` in the expert's file applies. That parameter overrides the file, so use it only to pass `haiku` for a small, well-defined subtask with a clear pass/fail check (running `knowledge/run-all-examples.sh`, the validator, the copy or ADR lint, link checks, formatting). Never downgrade `software-architect`, `security-expert`, `agent-console-engineer` or `supabase-auth-engineer` below opus.
 8. Report to the human lead: what's done, what's blocked, what needs their decision or their Approve click.
 
 ## Handoffs
