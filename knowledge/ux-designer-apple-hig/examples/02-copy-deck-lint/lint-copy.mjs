@@ -55,12 +55,14 @@ function lintDeck(enPath, others) {
     if (max && text.length > max) err(enPath, k, `${text.length} chars > budget ${max}`);
     for (const [re, why] of BANNED) if (re.test(text)) err(enPath, k, `"${text}": ${why}`);
     // sentence case: after the first word, no Capitalized words except proper nouns and units
-    const proper = /^(Open-Meteo\.com|National|Weather|Service|UV|AM|PM|NWS|°F|Leave|Use|Drink|Showing|Connect|Obey|Google|Day|Agents|Supabase)$/;
+    // proper nouns and names that keep their capital in mid-sentence (Beach Day, National Weather Service, Open-Meteo, Google, Supabase...)
+    const proper = /^(Open-Meteo(\.com)?|National|Weather|Service|UV|AM|PM|NWS|°F|Leave|Use|Drink|Showing|Connect|Obey|Google|Beach|Day|Agents|Supabase)$/;
     const words = text.replace(/\{\w+\}/g, "").split(/\s+/).filter(Boolean).slice(1);
     for (const w of words) {
       const bare = w.replace(/[^\p{L}.\-°]/gu, "");
+      const core = bare.replace(/\.+$/, ""); // "Google." at the end of a sentence is still Google
       // a capital is fine at the start of a sentence: after . · ( ? or :
-      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(bare) && !/[.·(?:]\s*$/.test(text.slice(0, text.indexOf(w))))
+      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(core) &&!/[.·(?:]\s*$/.test(text.slice(0, text.indexOf(w))))
         err(enPath, k, `"${w}" looks like Title Case (deck uses sentence case)`);
     }
     if (/^\s|\s$|\s{2}/.test(text)) err(enPath, k, "stray whitespace");
