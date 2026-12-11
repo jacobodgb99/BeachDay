@@ -1,0 +1,11 @@
+{
+  "_meta": { "note": "Deliberately bad auth deck: lint-copy.mjs must reject every entry. Run: node lint-copy.mjs bad.auth.en.json" },
+  "auth.google.button": { "text": "Sign In With Google", "max": 26 },
+  "auth.error.signInFailed": { "text": "Wrong password. Please try again!", "max": 84 },
+  "auth.signUp.exists": { "text": "This email is already registered.", "max": 60 },
+  "auth.forgot.notFound": { "text": "No account found for {email}.", "max": 60 },
+  "auth.error.noUser": { "text": "That email address does not exist here.", "max": 60 },
+  "auth.account.title": { "text": "Log in to your account", "max": 30 },
+  "auth.session.reassure": { "text": "Your account is safe.", "max": 40 },
+  "auth.checkEmail.reset": { "text": "If an account exists for {email}, we have sent a link to reset the password for it right now.", "max": 40 }
+}

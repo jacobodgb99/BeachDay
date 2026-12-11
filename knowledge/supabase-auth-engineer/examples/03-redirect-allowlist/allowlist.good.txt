@@ -1,0 +1,3 @@
+# What the production Redirect URLs list should look like: exact callback URLs, nothing else.
+https://beach-day.example/auth/callback
+https://beach-day.example/auth/reset

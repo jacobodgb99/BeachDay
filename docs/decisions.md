@@ -10,6 +10,7 @@ Decisions made by the project lead. Each one overrides anything in docs 01–05 
 | D-004 | 2026-12-10 | Stay on the **Netlify Free plan** for now. | Accepted |
 | D-005 | 2026-12-10 | Use a **fine-grained personal access token** for GitHub, not a GitHub App. | Accepted |
 | D-006 | 2026-12-11 | **Bill Claude usage directly to Anthropic**, not through Netlify AI Gateway: our own `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` must be unset. | Accepted |
+| D-007 | 2026-12-11 | **Supabase Auth replaces the console password gate:** email and password plus Continue with Google, a `profiles` role checked by every Function, publishable key only. Amends D-001 and D-004. | **Proposed** |
 
 ---
 
@@ -18,6 +19,8 @@ Decisions made by the project lead. Each one overrides anything in docs 01–05 
 - Everything the browser needs is static files on Netlify's CDN; the browser calls Open-Meteo directly.
 - Netlify Functions are the only server code. They hold the Claude API key and the GitHub token and run the Agent Console. Netlify Blobs is the only data store.
 - No Capacitor or native wrapper for v1 (doc 02 §4). No databases, VMs or third-party backends.
+
+> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (Proposed, not accepted).** If accepted: hosted **Supabase Auth** and **one** Postgres table (`public.profiles`, under RLS) become the only exception to "no databases … or third-party backends". There is still no server of our own. Netlify Blobs stays the console's only data store. A custom SMTP provider for auth emails is one more hosted service. Until the lead accepts D-007, the text above stands.
 
 ## D-002: No rip-current proxy; link out to the NWS
 
@@ -49,6 +52,12 @@ The Free plan shapes the design. Facts from Netlify's docs (2026-12):
 | Background Functions, streaming, scheduled functions and Blobs work on Credit-based Free. | The console architecture in doc 04 stands. |
 | Free plan: no extra team member seats. | One Netlify account owner (the project lead). |
 
+> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (Proposed, not accepted).** If accepted, two rows change:
+> - **Rate-limit rules:** `/api/session` no longer exists, because sign-in moves to Supabase, whose own Auth rate limits apply. The freed rule goes to the proposals/approve Function, and the other stays on the Function serving `/api/chat` and `/api/jobs`. Still 2 rules.
+> - **Password Protection … our own password gate:** replaced by a Supabase access-token check **and** a `super_admin` role check on every `/api/*` route. The facts about Netlify Password Protection don't change, and it still doesn't fit.
+>
+> The other rows are unchanged. The publishable key and project URL are public by design, so being visible to builds doesn't matter. A Supabase secret key must never be set (every Function fails closed if it is), and the `dist/` scan adds `sb_secret_` and `service_role` JWTs. Supabase is billed separately and costs no Netlify credits.
+
 Operating rules that follow from D-004:
 
 1. **Deploy budget:** the console shows *credits used this month (estimated)* and *production deploys this month*, and asks for a second confirmation when fewer than ~60 credits remain. It refuses to approve when fewer than 30 remain.
@@ -77,6 +86,80 @@ Accepted from ADR-006 (`knowledge/software-architect/examples/02-decision-record
 - **Backup:** if the guard ever trips in production, turn off Netlify AI features for the team.
 - **Owners:** netlify-engineer (variable and guard in every Claude-calling Function) · security-expert (key scope, rotation, `dist/` scan) · agent-console-engineer (uses the guard).
 - **Revisit** only together with D-004, for example if the lead wants a single bill.
+
+## D-007: Supabase Auth replaces the console password gate
+
+- **Status:** Proposed. Drafted by the software architect on 2026-12-11. **Not accepted.** Only the project lead accepts it. Until then the password gate in doc 04 §5.2 is the accepted design.
+- **Date:** 2026-12-11
+- **Full design:** [`architecture/auth.md`](architecture/auth.md)
+- **Amends:** [D-001](#d-001-pwa-static-front-end-netlify-functions-no-other-servers) (one hosted service and one table) and [D-004](#d-004-netlify-free-plan) (the rate-limit and password rows). See the notes under each.
+
+### Context
+
+The lead wants accounts: sign up, log in, log out and forgot password with email and password, plus **Continue with Google**. A `profiles` row per user holds a role (`user` by default, or `super_admin`). Only `super_admin` may open the Agents page, chat with agents or Approve. The console's own gate (a scrypt password hash, an HMAC session cookie and a lockout) can't do accounts, Google or password reset.
+
+Facts that shape the choice:
+- "Safe to expose online": the publishable key "only reaches what Row Level Security allows". Secret keys bypass RLS. The legacy `anon` and `service_role` keys are being deprecated "in early 2027".
+- The default email sender only delivers to the project's team, at 2 messages per hour. So custom SMTP is required.
+- Supabase advises verifying tokens with `getClaims()` or "other high-quality JWT verification libraries". The JWKS has keys only with asymmetric signing keys.
+- supabase-js defaults to the implicit flow, so PKCE must be set explicitly.
+- Free Supabase projects may be paused after 7 days of low activity.
+
+### Options
+
+| Option | Accounts, Google, reset | New servers | Cost | Fit with D-001/D-004 |
+|---|---|---|---|---|
+| A. Keep the password gate | No (one shared password) | none | none | Fits, but doesn't meet the request |
+| B. Build our own accounts in Functions + Blobs | Only with a lot of security-critical code (hashing, reset tokens, OAuth, email) | none | Function compute, credits | Fits on paper; high risk |
+| C. **Supabase Auth** (hosted) + one `profiles` table under RLS; Functions verify tokens | Yes | none of ours; one hosted service (and an SMTP provider) | Supabase Free; no Netlify credits | Amends D-001's "no third-party backends"; frees one D-004 rate-limit rule |
+| D. Netlify Identity or another IdP | Varies | none | Varies | Not researched for this draft; the lead named Supabase |
+
+### Decision (proposed)
+
+**C.**
+- The browser signs in at Supabase with `@supabase/supabase-js`, using the **publishable key** and `flowType: 'pkce'`.
+- Every Netlify Function checks the bearer access token on every request: ES256 only, JWKS signature, `exp`, `iss`, `aud`, `role`. It then reads `public.profiles.role` **with the caller's own token** under RLS, and requires `super_admin`.
+- Approve also checks the token with the Auth server and requires a recent sign-in. Ward sets the method.
+- The role is never taken from the token, `user_metadata` or the browser. No custom access-token hook.
+- No Supabase secret key or `service_role` key is ever set. Functions fail closed if one is.
+- Background jobs trust a record MACed with `JOB_HMAC_KEY` at enqueue.
+- Email confirmation and reset are code-first (6-digit OTP), with a verify-only link to our own origin.
+- The redirect allow-list is exact (`/auth/callback`, `/auth/confirm`, localhost), with no Deploy Preview wildcard.
+
+### Consequences
+
+- **Removed:** `/api/session`, `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET`, the Blobs `sessions` store and the failed-login lockout.
+- **Added:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (public by design, read by the browser and Functions), `JOB_HMAC_KEY`, `GITHUB_READ_TOKEN` and `CONSOLE_COMMITS_ENABLED`.
+- **CSP:** `connect-src` adds `https://<project-ref>.supabase.co`.
+- **New owner:** `supabase-auth-engineer` for `src/auth/**`, `supabase/**` and `_lib/supabase-auth.ts`. Ward reviews.
+- **Main risk moves to XSS:** tokens live in `localStorage`, so the strict CSP and `textContent`-only rendering become the console's main defence. CSRF no longer reaches `/api/*`, because nothing is sent automatically. The `Origin` check stays as defence in depth.
+- **Revocation window:** a signed-out access token stays valid until it expires. The proposal is a 15-minute JWT expiry, and Approve checks the session with the Auth server.
+- **Availability:** a paused or unreachable Supabase project locks the console (it fails closed with 503). The public forecast app is unaffected. The lead restores the project in the dashboard.
+- **Perimeter:** the lead's Google account (automatic linking by email) and the SMTP provider join the security perimeter. "Confirm email" stays on.
+- **D-005 is not affected.** The `main`-writing PAT is unchanged. `GITHUB_READ_TOKEN` is a second fine-grained PAT with Contents **Read** only, recorded as a console rule by the security expert in `docs/security/`. If the lead wants it in the decision log too, that is a small D-005 note.
+- **D-006 is not affected.** Claude is still billed directly to Anthropic. The Supabase secret-key guard sits next to the `ANTHROPIC_BASE_URL` guard.
+- **Credits (D-004):** no change from auth itself. Supabase is billed separately, and sign-in and sign-up never touch a Function. The build is one batched production deploy (15 credits) after acceptance.
+- **Tests:** the 401/403 matrix, RLS tests, the job MAC, the secret-key guard and the `dist/` scan cases (doc 05, Tess).
+- **Lead decisions still open:** MFA (TOTP, free) for `super_admin`; open sign-up and CAPTCHA; the SMTP provider; the 15-minute JWT expiry.
+
+### Sources
+
+- Supabase API keys: <https://supabase.com/docs/guides/api/api-keys>
+- Supabase custom SMTP: <https://supabase.com/docs/guides/auth/auth-smtp>
+- Supabase JWTs and JWKS: <https://supabase.com/docs/guides/auth/jwts> · Signing keys: <https://supabase.com/docs/guides/auth/signing-keys> · Claims: <https://supabase.com/docs/guides/auth/jwt-fields>
+- Supabase sessions: <https://supabase.com/docs/guides/auth/sessions> · PKCE: <https://supabase.com/docs/guides/auth/sessions/pkce-flow>
+- Supabase managing user data (user metadata is user-editable; trigger): <https://supabase.com/docs/guides/auth/managing-user-data>
+- Supabase redirect URLs: <https://supabase.com/docs/guides/auth/redirect-urls> · Login with Google: <https://supabase.com/docs/guides/auth/social-login/auth-google>
+- Supabase rate limits: <https://supabase.com/docs/guides/auth/rate-limits>
+- Supabase production checklist (Free-plan pausing): <https://supabase.com/docs/guides/deployment/going-into-prod>
+- Netlify rate limiting: <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/> · Functions env vars: <https://docs.netlify.com/build/functions/environment-variables/>
+
+### Review checklist
+
+- [ ] security-expert: threat model and console rules (`docs/security/`), re-auth method, verdict
+- [ ] netlify-engineer: env vars, CSP and `/auth/*` headers, rate-limit rules, secret-key guard, `dist/` scan
+- [ ] supabase-auth-engineer: migration, `_lib/supabase-auth.ts`, `src/auth/**`
+- [ ] project lead: accept, reject or change D-007 and the D-001/D-004 notes
 
 ## Sources
 

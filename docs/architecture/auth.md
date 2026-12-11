@@ -1,0 +1,319 @@
+# Auth architecture: Supabase Auth for the Agent Console
+
+> **Status: Proposed.** This describes the design in [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) ("Supabase Auth replaces the console password gate"), which the project lead has **not accepted yet**. Until then the accepted design is the password gate in [doc 04 §5.2](../04-agent-console.md). Nothing here is built: this phase is design only (no `src/`, `netlify/functions/` or `supabase/` files).
+>
+> Owner: software-architect (Ellis). Drafted 2026-12-11. Reviewers: security-expert (Ward, release veto), netlify-engineer (Penny, §9–§11), supabase-auth-engineer (author of `_lib/supabase-auth.ts`, `src/auth/**`, `supabase/**`).
+
+Facts below are quoted from official docs (links in §15). Things not yet checked against the live service are marked **to verify**.
+
+## 1. Summary
+
+| Concern | Runs in | Decision |
+|---|---|---|
+| Sign up, log in, log out, forgot password, Continue with Google | Browser → Supabase Auth (`https://<project-ref>.supabase.co/auth/v1`) | `@supabase/supabase-js` with the **publishable key** and `flowType: 'pkce'` (§7) |
+| Who is signed in, for every `/api/*` call | Netlify Function (`_lib/supabase-auth.ts`, then `_lib/auth.ts` `requireSuperAdmin`) | Verify the access token locally against the JWKS (ES256 only), then read the role from `public.profiles` **with the caller's own token** (§3, §4) |
+| The role (`user` / `super_admin`) | Supabase Postgres, one table `public.profiles` under RLS | Never from the token, `user_metadata` or the browser (§4) |
+| Approve | Netlify Function | Everything above **plus** an Auth-server check (`GET /auth/v1/user`) and a recent sign-in (§6) |
+| Background agent jobs | Netlify background Function | No token at all; trusts a job record MACed with `JOB_HMAC_KEY` at enqueue (§8) |
+| Console data (transcripts, jobs, proposals, counters, audit) | Netlify Blobs | Unchanged. Blobs stays the console's only data store. The `sessions` store goes away |
+| Forecast app | Browser → Open-Meteo | **Unchanged and independent of Supabase.** It must keep working when Supabase is down or paused (§12) |
+
+What goes away: `POST/DELETE /api/session`, the scrypt `CONSOLE_PASSWORD_HASH`, the `SESSION_SECRET` cookie, the Blobs `sessions` store and the failed-login lockout. Supabase Auth does sign-in, password storage, email confirmation, password reset and its own rate limits.
+
+No new server: Supabase is a hosted service like Open-Meteo, GitHub and the Claude API. That is why D-007 amends D-001 ("no third-party backends") rather than breaking it silently.
+
+## 2. Contract (types first)
+
+Proposed shared types, build-phase home `src/types/auth.ts` (architect-owned). Functions import them with `import type` only. Type-checked on 2026-12-11 with TypeScript 7.0.2 and the strict baseline from `knowledge/software-architect/docs/typescript-strictness.md`. A must-fail file (status `418`, role `"admin"`, reading `caller` from a failure) gave exactly three errors.
+
+```ts
+/** The only two roles. Stored in public.profiles.role, never in a token or user_metadata. */
+export type Role = "user" | "super_admin";
+
+/** What the guard knows after a request passed every check. */
+export interface VerifiedCaller {
+  readonly userId: string;        // JWT `sub` (uuid) = auth.users.id = profiles.id
+  readonly sessionId: string;     // JWT `session_id`
+  readonly role: Role;            // read from public.profiles with the caller's own token
+  readonly aal: "aal1" | "aal2";  // JWT `aal`
+  readonly lastSignInAt: number;  // max(amr[].timestamp), epoch seconds
+  readonly expiresAt: number;     // JWT `exp`, epoch seconds
+}
+
+export type AuthFailureCode =
+  | "no_token"          // 401: no `Authorization: Bearer …`
+  | "invalid_token"     // 401: bad signature/alg/iss/aud/role/exp, or Auth server rejects it
+  | "reauth_required"   // 401: Approve needs a sign-in within the re-auth window
+  | "not_super_admin"   // 403: valid user, role is not super_admin (or no profile row)
+  | "auth_unavailable"  // 503: JWKS, Auth or Data API unreachable (e.g. paused project)
+  | "misconfigured";    // 500: a forbidden secret is set, or the public pair is missing/wrong
+
+export type AuthResult =
+  | { readonly ok: true; readonly caller: VerifiedCaller }
+  | { readonly ok: false; readonly status: 401 | 403 | 500 | 503; readonly code: AuthFailureCode };
+
+/** How strict a route is. `approve` adds the Auth-server check and the re-auth window. */
+export type GuardLevel = "standard" | "approve";
+
+/** Identity stored with a queued job (Blobs `jobs/{id}`), MACed with JOB_HMAC_KEY. */
+export interface JobIdentity {
+  readonly jobId: string;
+  readonly userId: string;
+  readonly role: "super_admin";   // only super_admin can enqueue
+  readonly verifiedAt: number;    // epoch seconds, when /api/jobs verified token + role
+  readonly mac: string;           // base64url HMAC-SHA256 over the four fields above
+}
+```
+
+Module boundaries:
+- `netlify/functions/_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward): `verifyAccessToken(token, level): Promise<AuthResult>`. It does token checks, the profile read and, at `approve`, the Auth-server check. It does no HTTP response building.
+- `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward): `requireSuperAdmin(req, level)`. It reads the bearer header, runs the env guard (§10), calls `verifyAccessToken`, maps failures to JSON responses, and checks `role === "super_admin"`. **Every** Function calls it first, except the background runner (§8).
+- `src/auth/**` (supabase-auth-engineer): the browser client and the sign-in, sign-up, OAuth, reset and sign-out calls. No rendering.
+- Screens: `src/ui/**` (Remy) and `console/**` (Otto), from Wren's flows (`docs/design/ux/auth-flows.md`).
+
+## 3. Request flow
+
+```text
+Browser (app or /console/)
+  │ 1. sign in (password or Google) ──HTTPS──▶ https://<ref>.supabase.co/auth/v1   (publishable key)
+  │    ◀── access token (JWT, ES256) + refresh token, kept by supabase-js
+  │
+  │ 2. fetch('/api/…', { headers: { Authorization: 'Bearer <access token>' } })   (same origin)
+  ▼
+Netlify Function ── requireSuperAdmin(req, level)
+  ├─ env guard: forbidden secrets absent, public pair present (§10)        else 500
+  ├─ token: alg ES256 + kid, signature via JWKS, exp, iss, aud, role (§5)   else 401
+  ├─ profile: GET /rest/v1/profiles?select=role&id=eq.<sub>                 else 403 / 503
+  │           apikey: <publishable key>, Authorization: Bearer <same token>  (RLS: own row only)
+  ├─ approve only: GET /auth/v1/user with the same token; recent sign-in    else 401
+  └─ route logic (Claude, GitHub, Blobs) as in doc 04
+```
+
+The browser never sends a cookie to `/api/*`, and Functions never hold a Supabase key that bypasses RLS.
+
+## 4. Where the role comes from
+
+**Decision (confirms plan §3.2–3.4):** every request reads `public.profiles.role` through the Supabase Data API **with the caller's own access token**. RLS lets the caller read only their own row. There is no secret key anywhere.
+
+- Supabase: "Users can edit their own user metadata, so a role or tenant ID stored there lets a user grant themselves access … Don't use user metadata, including the `user_metadata` claim in the JWT, in RLS policies or authorization logic." So the role is never read from `user_metadata`, `raw_user_meta_data` or any token claim.
+- Table shape and trigger as in plan §3.4. The trigger is `security definer set search_path = ''` and always inserts `'user'`. Supabase: "If the trigger fails, it could block signups, so test your code thoroughly". The PGlite example in `knowledge/supabase-auth-engineer/examples/01-*` is that test (T2).
+- How Functions query as the caller: either a plain `fetch` with `apikey: <publishable>` and `Authorization: Bearer <JWT>` (the shape in Supabase's JWT guide cURL example), or `createClient(url, publishableKey, { accessToken: async () => jwt })`. Supabase says setting a custom `Authorization` header on the client "is no longer recommended". The supabase-auth-engineer picks one. **My recommendation is the plain `fetch`**: one request, no client state, and `supabase-js` stays a browser-only dependency.
+- Zero rows, more than one row, or a role outside the two values → `403 not_super_admin` (fail closed). A non-2xx from the Data API → `401` if it is 401, else `503 auth_unavailable`.
+- A bonus: "Supabase products (Auth, Data API, Storage, Realtime) do not rely on this cache and revocation is instantaneous." So the profile read also re-checks the token's signature at Supabase on every request, even if our JWKS cache is stale.
+
+**No custom access-token hook (confirms plan §3.3).** A hook could put the role in the JWT and save the profile read. But the role in a token stays as it was when the token was issued: a demoted `super_admin` would keep access until the token expires or is refreshed ("To force a refresh, for example to pick up changed custom claims, call `refreshSession()`"). One indexed primary-key read per request is cheap, and it makes demotion take effect on the **next request**. One fewer moving part in the database, too.
+
+## 5. Token verification per route
+
+### Options
+
+| Option | How | Network per request | Checks `iss`/`aud`? | Notes |
+|---|---|---|---|---|
+| A. `supabase.auth.getClaims(jwt)` | supabase-js | none after the JWKS is cached | **No** (see below) | Falls back to `getUser()` for `HS*` tokens or a missing `kid` |
+| B. `jose` `jwtVerify` with `createRemoteJWKSet` | small, zero-dependency library, shown in Supabase's JWT guide | none after the JWKS is cached | Yes, with `issuer`, `audience`, `algorithms: ['ES256']` | Same verification as A, explicit claims |
+| C. `getUser(jwt)` / `GET /auth/v1/user` | Auth server round trip | one Auth request | n/a (the server decides) | Catches signed-out sessions; rate-limited per IP (below) |
+
+What I checked in `@supabase/auth-js` 2.120.0 (the installed package, `dist/main/GoTrueClient.js`, `getClaims`): it checks `exp` and the signature. It does **not** check `iss`, `aud` or `role`. For `alg` `HS*`, a missing `kid`, or no WebCrypto, it calls `getUser(token)` instead. That fallback matters. Supabase's rate-limit table lists `/auth/v1/user` under "Sign-ups and sign-ins … IP Address … 30 requests per 5 minutes" (whether `GET` counts is **to verify**). Our Functions call from Netlify's IPs, so a stream of forged `HS256` tokens could make us use up that bucket and lock the lead out of Approve. IP forwarding would fix the bucket, but it "must use a secret API key", which we never have.
+
+### Decision
+
+- **Every route (`standard`):** reject before any crypto unless the header has `alg === "ES256"` and a `kid`. Then verify with **B** (or A plus explicit claim checks, if the supabase-auth-engineer prefers supabase-js; the result must be the same): signature against `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`, `exp`, `iss === "https://<ref>.supabase.co/auth/v1"`, `aud` includes `"authenticated"`, `role === "authenticated"`, `is_anonymous !== true`, and `sub` and `session_id` are UUIDs. Then read the profile (§4). This confirms plan §3.1, with the explicit `alg` pin added.
+- `aud`: Supabase's claims reference lists `aud` values `"authenticated"` or `"anon"` (<https://supabase.com/docs/guides/auth/jwt-fields>). The JWT guide itself doesn't mention `aud`. Whether a real access token's `aud` is a string or an array is **to verify**, so the check accepts both forms.
+- **Approve (`approve`):** all of the above, **plus C**. Supabase says `getUser` "performs a network request to the Supabase Auth server, so the returned value is authentic". The Auth error code `session_not_found` means "the user has signed out, or the session entry in the database was deleted". So I **expect** a token from a signed-out session to be refused at Approve right away. That `GET /auth/v1/user` actually returns `session_not_found` for a signed-out session is **to verify** against a live project (Tess/Ward, test id in `docs/security/`). If it doesn't, the re-auth rule below still limits the window. Approve is rare, so C's rate limit doesn't matter there.
+- JWKS caching: no longer than Supabase's own cache window ("cached by the Supabase Edge for 10 minutes … do not cache this data for longer in your application"). jose's in-memory cache per warm Function instance is fine. The exact default is **to verify** against the jose docs.
+- Signing keys: the lead turns on an **asymmetric ES256** signing key (Supabase: "We recommend using the P-256 elliptic curve"). Until then the JWKS is empty ("this endpoint does not return any keys if you are not using asymmetric JWT signing keys"), and our guard rejects every token. That is fail closed, by design.
+
+Route table (doc 04 owns the route details; Otto writes them in T7):
+
+| Route | Guard | Extra |
+|---|---|---|
+| `GET /api/agents` | `standard`, `super_admin` | The Agents page renders nothing until this succeeds |
+| `POST /api/chat` | `standard`, `super_admin` | Checked once at stream start; the stream lasts at most 60 s |
+| `POST /api/jobs` | `standard`, `super_admin` | Writes `JobIdentity` (§8) |
+| `GET /api/jobs/{id}` | `standard`, `super_admin` | |
+| `/api/agent-run` (background) | **job MAC only** (§8) | Never accepts a bearer token as authority; never callable for Approve |
+| `GET /api/proposals/{id}`, `POST …/reject` | `standard`, `super_admin` | |
+| `POST /api/proposals/{id}/approve` | **`approve`**, `super_admin` | Plus production context ([D-003](../decisions.md)), `CONSOLE_COMMITS_ENABLED`, diff-hash binding (Ward), credit budget ([D-004](../decisions.md)) |
+
+## 6. Token lifetime, logout and re-auth
+
+**JWT expiry: propose 900 s (15 min) instead of the default 3600 s.** Supabase: "Most applications should use the default expiration time of 1 hour", but also "There is no way to revoke a user's access token jwt until it expires. It is recommended to set a shorter expiry on the jwt for this reason", and "We do not recommend going below 5 minutes". The console holds the power to commit to `main`, so the shorter window is worth the extra refreshes. supabase-js refreshes for us ("its `autoRefreshToken` option defaults to `true`"). The token endpoint allows 150 requests per 5 minutes per IP, far above one refresh every ~15 minutes. Ward confirms the value.
+
+**Logout:**
+- "Log out" calls `signOut({ scope: 'local' })`. "Log out everywhere" calls `signOut({ scope: 'global' })`. Always pass the scope: Supabase warns "the default `scope` is `'global'`".
+- After either one, the access token is still cryptographically valid until `exp`. With 15-minute tokens that means: `standard` routes (list agents, chat, enqueue a job, read proposals) still accept a **stolen** copy for at most 15 minutes. **Approve is expected to refuse it at once** (`session_not_found`, §5, to verify). A job that already started finishes (≤ ~10 min, D-004) and can only produce a proposal, which still needs Approve.
+- A password change ends sessions ("A session terminates … when … The user changes their password or performs a security sensitive action").
+- Session time-box, inactivity timeout and single-session are "only available on Pro Plans and up". So on Free, sessions last until sign-out, and the short JWT plus the Approve check are our controls.
+- Considered and **not** proposed for now: checking `auth.sessions` on every request through a `security definer` RPC. It would close the 15-minute window for `standard` routes, but it adds a privileged function on the `auth` schema. Supabase also notes that rows can outlive time-boxed sessions. Revisit only if Ward asks for it.
+
+**Re-auth at Approve: open item, Ward decides in `docs/security/`** (console rules, T6). The contract already has `reauth_required` and `VerifiedCaller.lastSignInAt`, so any choice fits. My input for that decision:
+- Candidate: require `now − lastSignInAt ≤ 600 s`, where `lastSignInAt` is the largest `amr[].timestamp` in the verified token. Supabase documents `amr` as `[{"method": "password", "timestamp": 1640991600}]`. Otherwise return `401 reauth_required`; the console asks the lead to sign in again (password, or Continue with Google) and retries the same proposal. That `amr` timestamps stay the same across refreshes is **to verify**.
+- **Not `reauthenticate()`** (an overrule of plan §3.6's alternative). Supabase documents it only as "used together with `updateUser()` when a user's password needs to be updated". It considers a user "recently signed in if the session was created in the last 24 hours", which is far too loose for Approve. It also sends an emailed nonce, so Approve would depend on SMTP.
+- Ward also owns the diff-hash binding.
+
+**MFA (lead's choice):** TOTP "is free to use and is enabled on all Supabase projects by default". If the lead enrols a factor, the guard adds `aal === "aal2"` for `super_admin` at the `approve` level (or on every route). Recommended, because this account can commit to `main`.
+
+## 7. Browser client, redirects and email links
+
+- **PKCE is not the default.** The installed `@supabase/auth-js` 2.120.0 has `flowType: 'implicit'` in `DEFAULT_OPTIONS`, and Supabase's Google guide says `createClient` from supabase-js "defaults to the implicit flow and stores the session in `localStorage`". So `src/auth/` sets `flowType: 'pkce'` explicitly. A PKCE code "has a validity of 5 minutes and can only be exchanged for an access token once", and "the code exchange must be initiated on the same browser and device where the flow was started".
+- Client options: `persistSession: true` (localStorage, the default), `autoRefreshToken: true`, `detectSessionInUrl: true`, `flowType: 'pkce'`. Tokens in `localStorage` can be read by any script on our origin, so the strict CSP (`script-src 'self'`, no third-party scripts) and `textContent`-only rendering are now **the** defence for the console's keys to the kingdom (Ward, T6).
+- **Google:** `signInWithOAuth({ provider: 'google', options: { redirectTo: '<production-origin>/auth/callback' } })`. This is a top-level navigation (origin → Supabase → Google → Supabase → origin), so it is not governed by `connect-src`. The Google client secret lives only in the Supabase dashboard. **Google sign-in inside an iPhone Home Screen app is unconfirmed** until Tess's device pass (Pip's matrix, `knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md` §8). Email and password is the guaranteed path there.
+- **Why email links can't rely on PKCE:** the code verifier is stored where the flow started. In auth-js 2.120.0 a `?code=` that arrives where no verifier is stored is **silently ignored**: no error, no session, and the code stays in the URL (Pip, tested). An iPhone Home Screen app is a separate context from Safari, and email links open in Safari or the mail app. So a sign-up started in the app can't be finished by tapping a PKCE link.
+- **Email design: code first** (Pip's recommendation, adopted). Edit the Confirm signup and Reset password templates in the Supabase dashboard:
+  - **Primary path: a 6-digit code** (`{{ .Token }}`). The app the person is using calls `verifyOtp({ email, token, type })`. That is a `POST` that needs no verifier and no particular browser, and it signs them in right there. For a reset, it is followed by `updateUser({ password })`.
+  - **Fallback: a link to our own origin**, `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=…` (the token-hash form Supabase documents for PKCE). The static `/auth/confirm` page **only verifies**, behind a button tap, with `verifyOtp({ token_hash, type })`. It then says "Open Beach Day and sign in" (and offers a set-new-password form for `recovery`). It never promises that the installed app is signed in.
+  - Supabase warns that mail scanners can use up the default `{{ .ConfirmationURL }}` link. It lists an OTP or a button on your own page as the fix (<https://supabase.com/docs/guides/auth/auth-email-templates>). Real scanner behaviour is **to verify**.
+  - The "wrong app or browser" state (a `?code=` with no session) is Wren's screen. The app strips `code` from the URL with `history.replaceState`.
+  - OTP length and expiry settings are **to verify** in the dashboard.
+- **Redirect allow-list (Supabase → Authentication → URL Configuration):**
+  - Site URL = `<production-origin>`.
+  - Exact entries: `<production-origin>/auth/callback`, `<production-origin>/auth/confirm`, plus `http://localhost:<port>/auth/callback` and `/auth/confirm` for development.
+  - **No Deploy Preview wildcard** (confirms plan §3.8). Supabase's own advice is "we recommend setting the exact redirect URL path for your site URL in production". Previews can't Approve anyway (D-003).
+  - In Supabase's glob syntax `**` "matches any sequence of characters", including `/`. So I suspect a host pattern like `https://**--site.netlify.app/**` would also match `https://evil.example/x--site.netlify.app/…` (**to verify**, Ward).
+- **`next` / return-to parameters in our own pages:** same-origin paths only (`/console/…`, `/`). Parse them with `new URL(next, location.origin)` and require `url.origin === location.origin`. Example 03 in T2 covers this.
+- **Service worker:** never cache `*.supabase.co`, `/api/*` or `/auth/callback?code=…` / `/auth/confirm?token_hash=…`. Pip owns `public/sw.js`.
+- **Headers for `/auth/*`:** `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, so a `code` or `token_hash` in the URL is never cached or sent on as a referrer. Penny implements this (doc 03 §5).
+
+## 8. Background job identity
+
+A background Function can outlive the access token, and Netlify retries it "after 1 min, then after 2 min more" (doc 03 §4). So it never relies on the token.
+
+1. `POST /api/jobs` runs the full `standard` guard and requires `super_admin`. It writes `jobs/{id}` (strong consistency, `onlyIfNew`) with a `JobIdentity`: `{ jobId, userId, role: "super_admin", verifiedAt }` and `mac = HMAC-SHA256(JOB_HMAC_KEY, canonical JSON of those four fields)`. It then invokes `/api/agent-run` with the job id and the same MAC in a header.
+2. `/api/agent-run` recomputes the MAC from the stored record with `timingSafeEqual`, checks the header MAC too, and refuses if `now − verifiedAt > 300 s`. That window covers the two retries. It then claims the job with an ETag-conditional write (doc 04 §3.2).
+3. The run is capped at about 10 minutes (D-004). So the identity behind a running job can be **up to about 15 minutes stale**: a `super_admin` who is demoted or signs out mid-job doesn't stop that job. That is acceptable because a job can only produce a proposal, and Approve re-checks everything (§5, §6).
+4. A job MAC is **never** accepted as authority anywhere else, and especially not at Approve.
+
+`JOB_HMAC_KEY`: at least 32 random bytes, secret, rotated like the other secrets (secrets-management skill). Rotating it fails jobs queued in the last 5 minutes. That is harmless.
+
+## 9. Rate limits
+
+- **Netlify (2 code-based rules on Free, [D-004](../decisions.md)):** `/api/session` no longer exists, so its rule is free.
+  - Proposal: rule 1 stays on the Function that serves `/api/chat` and `/api/jobs` (Claude spend).
+  - Proposal: rule 2 moves to the proposals Function (`/api/proposals/*`, which includes Approve: GitHub writes and 15-credit deploys).
+  - Every other limit stays an app-level Blobs counter.
+  - Otto (doc 04 §5.5) and Penny confirm.
+- **Supabase Auth limits replace our login lockout:**
+  - Sign-ups and sign-ins: 30 per 5 minutes per IP.
+  - Token endpoint (password, refresh and PKCE grants): 150 per 5 minutes per IP.
+  - Verify: 30 per 5 minutes per IP.
+  - MFA challenge/verify: 15 per minute.
+  - Emails: "2 emails per hour with the built-in email provider", configurable only with custom SMTP.
+- Sign-up abuse costs no Netlify credits, because sign-up never touches a Function.
+
+## 10. Environment variables and secret rules
+
+All set in the Netlify UI, not `netlify.toml` (Netlify: "Environment variables declared in a Netlify configuration file (`netlify.toml`) are not available to serverless functions"). On Free every variable reaches builds **and** Functions ([D-004](../decisions.md)). That is exactly what lets the public pair serve both.
+
+| Name | Public? | Used by | Rule |
+|---|---|---|---|
+| `VITE_SUPABASE_URL` | **public by design** | browser bundle and Functions | `https://<project-ref>.supabase.co`. One source of truth. After a plan upgrade, scope it to Builds **and** Functions |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | **public by design** | browser bundle and Functions | Must start with `sb_publishable_` ("Safe to expose online … it only reaches what Row Level Security allows"). Functions fail closed if it doesn't, which catches a pasted legacy `anon`/`service_role` JWT or a secret key |
+| `JOB_HMAC_KEY` | secret | `/api/jobs`, `/api/agent-run` | New. §8 |
+| `GITHUB_READ_TOKEN` | secret | agent-run read tools | New. A fine-grained PAT with Contents **Read** only, so a prompt-injected job can't write. Rules in `docs/security/console-rules.md` (Ward, T6) |
+| `CONSOLE_COMMITS_ENABLED` | not secret | approve | New in doc 03 (already in Penny's notes). Approve commits only when it is `"true"`: a kill switch |
+| `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` | — | — | **Removed** |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any value starting `sb_secret_` | — | — | **Forbidden.** Every Function fails closed (500 `misconfigured`) if any is set, the same pattern as the `ANTHROPIC_BASE_URL` guard ([D-006](../decisions.md)). `SUPABASE_JWT_SECRET` (the legacy shared secret) is my addition to the list |
+
+Supabase: secret keys "bypass Row Level Security" and "A project doesn't need any secret keys if nothing uses them". So the lead deletes them, and disables the legacy `anon` and `service_role` keys (§14).
+
+The `dist/` scan (Ward and Penny) must **fail** on `sb_secret_`, on any JWT whose payload has `"role":"service_role"`, and on the `JOB_HMAC_KEY` and `GITHUB_READ_TOKEN` values. It must **pass** `sb_publishable_…` and the project URL, which are meant to be in the bundle.
+
+## 11. CSP
+
+`connect-src` adds exactly `https://<project-ref>.supabase.co` (Auth, the Data API if the browser ever reads its own profile, and the JWKS). Nothing for Google: OAuth is a top-level navigation, and the Google button is our own HTML with a self-hosted logo, following Google's branding guidelines (Wren). No CAPTCHA script (§13). Penny reviews the header in doc 03 §5.
+
+## 12. Availability: paused or unavailable Supabase
+
+- Supabase: "We may pause applications on the Free Plan that exhibit low activity in a 7-day period"; "You can restore paused projects from the Supabase dashboard"; and "users have a 1-year window to restore the project". What exactly counts as activity is **to verify**.
+- **Console fails closed.** If the JWKS, the Data API or the Auth server can't be reached, the guard returns `503 auth_unavailable`. There is no fallback password and no "allow if Supabase is down". The console shows "Sign-in unavailable".
+- **The public app is unaffected.** The forecast path never awaits Supabase. `src/auth/` is loaded with a dynamic `import()` only when the user opens account or console UI. A failing Supabase call shows the signed-out state, never a broken forecast.
+- **Fallback for the lead:** restore the project in the Supabase dashboard (one click), then sign in. No keep-alive cron: it would spend Netlify compute, and it hides the problem instead of fixing it. If pauses become a nuisance, the fix is a paid Supabase plan ("Upgrade to Pro to guarantee that we won't pause your project for inactivity"). That would be a new decision.
+- Free-plan quotas that bound sign-up abuse: Database Size "500 MB per project", Monthly Active Users "50,000 MAU".
+
+## 13. Account linking and sign-up abuse
+
+- **Linking:** "Supabase Auth automatically links identities with the same email address to a single user." To prevent pre-account takeover, "when Auth can link a new identity to an existing user, it removes any other unconfirmed identities linked to that user". So Google and password sign-in with the same email become one `auth.users` row, with one `profiles` row and one role.
+  - Keep **"Confirm email" on**. Without it, someone could register the lead's email with a password before the lead does.
+  - Consequence: the lead's Google account is now part of the `super_admin` perimeter. Use 2-Step Verification there too.
+- **Sign-up abuse:** Supabase's per-IP limits, email confirmation and the custom SMTP send limit apply. Sign-ups don't reach our Functions, so they cost no Netlify credits. A new user gets role `user`, which can do nothing in the console.
+- **CAPTCHA:** Supabase supports hCaptcha and Cloudflare Turnstile. Both add a third-party script and CSP entries, against our "no third-party scripts" rule (supply-chain-security). **Proposal:** off at launch, and a separate decision if abuse shows up. The lead also decides whether public sign-up is wanted at all (plan §5 Q3).
+
+## 14. Setup the lead does outside the code
+
+Each step is in a dashboard, not in git. Nothing here needs an agent to see a secret.
+
+1. **Create the Supabase project** (Free). Pick the region nearest the Netlify Functions region (to verify both).
+2. **JWT signing keys** (Project Settings → JWT signing keys): make an **ES256** key the current key. Then confirm that `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` lists it.
+3. **Sessions:** set JWT expiry to 900 s (§6, pending Ward).
+4. **URL configuration:** Site URL = production origin. Redirect URLs = the exact list in §7, with no wildcards for previews.
+5. **Google:**
+   - In Google Cloud → Google Auth Platform → Clients, create a Web client.
+   - Authorized JavaScript origins = production origin (and localhost for development).
+   - Authorized redirect URI = `https://<ref>.supabase.co/auth/v1/callback`, copied from the Supabase Google provider page.
+   - Scopes: `openid`, `userinfo.email` and `userinfo.profile` only.
+   - Consent screen: app name, privacy policy link, and optionally brand verification ("may take a few business days").
+   - Paste the client ID and secret into Supabase → Authentication → Providers → Google.
+6. **Email:**
+   - Keep "Confirm email" on.
+   - Configure **custom SMTP** (a provider the lead picks; plan §5 Q5), then raise the email rate limit above 2 per hour.
+   - Edit the Confirm signup and Reset password templates to the code-first form in §7: the `{{ .Token }}` code, plus a `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=…` link.
+7. **API keys:**
+   - Copy the **publishable** key into Netlify as `VITE_SUPABASE_PUBLISHABLE_KEY`, and the URL as `VITE_SUPABASE_URL`.
+   - Delete every secret key, then **disable the legacy `anon` and `service_role` keys** ("They stay valid until you disable them").
+8. **Netlify env:**
+   - Add `JOB_HMAC_KEY` (32+ random bytes), `GITHUB_READ_TOKEN` and `CONSOLE_COMMITS_ENABLED`.
+   - Delete `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET`.
+   - Never add a Supabase secret.
+9. **Run the migration** (build phase, `supabase/` by the supabase-auth-engineer): `profiles`, the trigger, RLS and the revokes.
+10. **Promote your own account, once:** sign up and confirm. Then, in the Supabase SQL editor: `update public.profiles set role = 'super_admin' where id = '<your auth.users uuid>';`. Only the lead does this. No agent or Function can.
+11. **Optional MFA:** enrol a TOTP factor for your account, and tell the team to require `aal2` (§6).
+
+## 15. Open items and "to verify"
+
+- Whether `GET /auth/v1/user` counts against the "Sign-ups and sign-ins" per-IP limit. Either way, the design calls it only at Approve.
+- `amr` timestamps across refreshes (§6). jose's default JWKS cache time (§5).
+- Supabase redirect globs with `**` in the host (§7). Mail-scanner prefetch of token-hash links (§7).
+- What counts as "activity" for Free-plan pausing (§12). The Supabase and Netlify Functions regions (§14).
+- That the Data API rejects a token from a signed-out session (expected: **no**, it checks only the signature and `exp`, which is why Approve uses the Auth server).
+- That `GET /auth/v1/user` returns `session_not_found` after sign-out (§5). The form of `aud` in a real token (§5).
+- Google sign-in inside an iPhone Home Screen app (§7). OTP length and expiry. Pip's device matrix.
+- Re-auth method and window at Approve: **Ward decides in `docs/security/`** (§6).
+- Lead decisions: accept D-007; MFA; open sign-up and CAPTCHA; JWT expiry 900 s; SMTP provider; whether to pay for a Supabase custom domain so Google's consent screen shows our name (Pip; plan availability to verify).
+
+## Sources
+
+Supabase:
+- JWTs (claims, JWKS, "does not return any keys if you are not using asymmetric JWT signing keys", Edge cache 10 min, `accessToken` option, the custom `Authorization` header "no longer recommended"): <https://supabase.com/docs/guides/auth/jwts>
+- JWT claims reference (`aud`, `aal`, `amr`, `session_id`, `is_anonymous`): <https://supabase.com/docs/guides/auth/jwt-fields>
+- JWT signing keys (ES256 recommended, "revocation is instantaneous" for Supabase products, multi-level cache): <https://supabase.com/docs/guides/auth/signing-keys>
+- Sessions (refresh, 1 h default, "not … below 5 minutes", Pro-only session limits, signed-out sessions deleted): <https://supabase.com/docs/guides/auth/sessions>
+- PKCE flow (5-minute single-use code, same browser and device): <https://supabase.com/docs/guides/auth/sessions/pkce-flow>
+- supabase-js reference (`getClaims`, `getUser`, `getSession`, `signOut` scopes, `reauthenticate`, `verifyOtp`, `exchangeCodeForSession`): <https://supabase.com/docs/reference/javascript/auth-getclaims> · Markdown bundle: <https://supabase.com/llms/js.txt>
+- `@supabase/auth-js` 2.120.0 package (`DEFAULT_OPTIONS.flowType = 'implicit'`, `getClaims` source): <https://www.npmjs.com/package/@supabase/auth-js>
+- Auth error codes (`session_not_found`): <https://supabase.com/docs/guides/auth/debugging/error-codes>
+- Login with Google (scopes, JS origins, callback URL, consent screen, implicit default of `createClient`): <https://supabase.com/docs/guides/auth/social-login/auth-google>
+- Redirect URLs (allow-list, globs, "exact redirect URL path … in production"): <https://supabase.com/docs/guides/auth/redirect-urls>
+- Password-based auth (token-hash email templates for PKCE; "The implicit flow is the default in JavaScript"): <https://supabase.com/docs/guides/auth/passwords>
+- Email templates (`{{ .Token }}`, `{{ .TokenHash }}`, scanners using up links): <https://supabase.com/docs/guides/auth/auth-email-templates>
+- Installed-PWA behaviour (contexts, silent `?code=` ignore, device matrix): `knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md` (Pip, T5)
+- Identities and automatic linking (unconfirmed identities removed): <https://supabase.com/docs/guides/auth/identities> · <https://supabase.com/docs/guides/auth/auth-identity-linking>
+- Managing user data (profiles, trigger, `search_path = ''`, user metadata is user-editable): <https://supabase.com/docs/guides/auth/managing-user-data>
+- Row Level Security (`(select auth.uid())`): <https://supabase.com/docs/guides/database/postgres/row-level-security>
+- Custom access token hook: <https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook>
+- Auth rate limits: <https://supabase.com/docs/guides/auth/rate-limits>
+- Custom SMTP (default sender: team only, 2 per hour): <https://supabase.com/docs/guides/auth/auth-smtp>
+- API keys (publishable vs secret, legacy deprecation "early 2027", disable legacy keys): <https://supabase.com/docs/guides/api/api-keys>
+- MFA (`aal2`): <https://supabase.com/docs/guides/auth/auth-mfa> · TOTP is free and on by default: <https://supabase.com/docs/guides/auth/auth-mfa/totp>
+- CAPTCHA: <https://supabase.com/docs/guides/auth/auth-captcha>
+- Production checklist (Free-plan pause after low activity in 7 days): <https://supabase.com/docs/guides/deployment/going-into-prod> · Restore window: <https://supabase.com/docs/guides/platform/upgrading> · Free-plan quotas: <https://supabase.com/docs/guides/platform/billing-on-supabase>
+
+Netlify:
+- Functions env vars (`netlify.toml` variables not available to Functions): <https://docs.netlify.com/build/functions/environment-variables/>
+- Env var scopes (Pro+): <https://docs.netlify.com/build/environment-variables/overview/>
+- Background Functions (retries): <https://docs.netlify.com/build/functions/background-functions/>
+- Rate limiting (2 rules on Free): <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/>
+
+Other:
+- jose (`jwtVerify`, `createRemoteJWKSet`): <https://github.com/panva/jose>
+- Google OAuth 2.0 for web server apps (redirect URIs, consent): <https://developers.google.com/identity/protocols/oauth2/web-server>
+- Google sign-in branding guidelines: <https://developers.google.com/identity/branding-guidelines>

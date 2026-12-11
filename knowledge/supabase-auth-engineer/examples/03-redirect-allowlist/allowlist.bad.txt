@@ -1,0 +1,7 @@
+# DELIBERATELY BAD. Every line is flagged.
+# The first two come from the Netlify section of https://supabase.com/docs/guides/auth/redirect-urls (meant for development and previews).
+http://localhost:3000/**
+https://**--my_org.netlify.app/**
+https://beach-day.example/**
+http://beach-day.example/auth/callback
+https://beach-day.example.evil.example/auth/callback
