@@ -21,7 +21,7 @@ With arguments the script lints `<english-deck> [translation ...]` only.
 
 ## Results
 - 2026-12-11, forecast deck before the auth work: `24 keys, 0 errors, 0 warnings`, exit 0. `bad.en.json`: 9 errors, exit 1. A Spanish deck with `{mph}` renamed to `{millas}`: the placeholder-mismatch error, exit 1.
-- **Auth deck (81 keys) and the rewritten script: not run when written.** The author (Wren) had no shell in that session, so the strings and the new rules were checked by hand against the script's regexes. Run the three commands above and record the output here. Expected: the first command exits 0 with `copy.en.json: 24 keys` and `copy.auth.en.json: 81 keys`; the two bad decks exit 1 (every entry in `bad.auth.en.json` should produce at least one error).
+- **Auth deck (82 keys) and the rewritten script: not run when written.** The author (Wren) had no shell in that session, so the strings and the new rules were checked by hand against the script's regexes. Run the three commands above and record the output here. Expected: the first command exits 0 with `copy.en.json: 24 keys` and `copy.auth.en.json: 82 keys`; the two bad decks exit 1 (every entry in `bad.auth.en.json` should produce at least one error).
 
 ## How the team uses it
 QA runs it in CI on every copy change. Wren owns the decks; engineers never hard-code strings. The Spanish decks stay marked as drafts until a native speaker reviews them.

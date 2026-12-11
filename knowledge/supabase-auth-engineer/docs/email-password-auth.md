@@ -35,7 +35,7 @@ Beach Day: a reset link is a login. Whoever opens it is signed in (event `PASSWO
 
 ## Emails
 - Default sender: "Supabase Auth will refuse to deliver messages to addresses that are not part of the project's team." Limit: "2 messages per hour" on every plan.
-- "When you enable custom SMTP in the Dashboard, the email rate limit changes to 30 messages per hour. When you enable custom SMTP with the Management API, the limit stays at 2 messages per hour until you s[et it]" (the quote is cut in this note; read the page for the full sentence).
+- "When you enable custom SMTP in the Dashboard, the email rate limit changes to 30 messages per hour. When you enable custom SMTP with the Management API, the limit stays at 2 messages per hour until you set `rate_limit_email_sent`." 
 - "Both [custom SMTP and the Send Email hook] work on the Free Plan."
 
 Beach Day: nobody but the lead can receive a sign-up or reset email until custom SMTP is configured. That is a setup step for the lead, and a new third party (an SMTP provider) that D-007 must mention.

@@ -65,6 +65,7 @@
   "auth.status.creating": { "text": "Creating your account…", "max": 30 },
   "auth.status.sending": { "text": "Sending…", "max": 14 },
   "auth.status.saving": { "text": "Saving…", "max": 14 },
+  "auth.status.signingOut": { "text": "Signing out…", "max": 18 },
   "auth.status.signedOut": { "text": "You're signed out.", "max": 26 },
   "auth.status.checking": { "text": "Checking your sign-in…", "max": 30 },
 

@@ -65,6 +65,7 @@
   "auth.status.creating": { "text": "Creando su cuenta…" },
   "auth.status.sending": { "text": "Enviando…" },
   "auth.status.saving": { "text": "Guardando…" },
+  "auth.status.signingOut": { "text": "Cerrando sesión…" },
   "auth.status.signedOut": { "text": "Cerró la sesión." },
   "auth.status.checking": { "text": "Comprobando su sesión…" },
 
