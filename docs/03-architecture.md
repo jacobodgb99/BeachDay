@@ -1,13 +1,17 @@
 # 03 — Architecture: static Netlify site + Netlify Functions
 
-> Audience: every builder agent. This is the shared map. Researched 2026-12-10 from docs.netlify.com (Functions, configuration defaults, Background Functions, Blobs, environment variables, Secrets Controller, rate limiting, build hooks, deploys).
+> Audience: every builder agent. This is the shared map. Researched 2026-12-10 from docs.netlify.com (Functions, configuration defaults, Background Functions, Blobs, environment variables, Secrets Controller, rate limiting, build hooks, deploys). Updated 2026-12-11 for **Supabase Auth, which is Proposed in [D-007](decisions.md) and not accepted yet**. Until the lead accepts it, the password gate in doc 04 §5.2 is the accepted design. Full auth design: [`architecture/auth.md`](architecture/auth.md).
 
 ## 1. Principles
 
 1. **Static first.** The forecast UI is plain static files served from Netlify's CDN. No server is needed to show a forecast.
 2. **The browser calls Open-Meteo directly.** Open-Meteo is keyless, sends `access-control-allow-origin: *`, and its free-tier limits are **per IP**; its terms warn that apps on **Netlify** "might be rate-limited earlier than expected" because many sites share egress IPs. Calling it from Functions would funnel every user through Netlify's IPs and cost function invocations. (See `01-use-case-and-beach-score.md` §2.4.)
-3. **Functions only for things that need a secret or server trust:** the Agent Console (Claude API key, GitHub token, password check). Nothing else: rip-current info is an external link to the NWS, not a proxy ([D-002](decisions.md)).
+3. **Functions only for things that need a secret or server trust:** the Agent Console (Claude API key, GitHub token, and the access-token and `super_admin` role check on every `/api/*` call, proposed in [D-007](decisions.md)). Nothing else: rip-current info is an external link to the NWS, not a proxy ([D-002](decisions.md)).
+   - Sign-in itself happens in the browser against hosted **Supabase Auth**, not in a Function (proposed, D-007).
+   - Supabase is a hosted service, like Open-Meteo or GitHub, not a server of ours.
 4. **No secrets in the browser, ever.** Keys live in Netlify environment variables scoped to **Functions** and marked **secret**.
+   - The Supabase project URL and **publishable** key are public by design: "Safe to expose online", limited by RLS.
+   - A Supabase **secret** or `service_role` key is never set anywhere (proposed, D-007).
 5. **Framework-light.** Vite + TypeScript with no UI framework (or a tiny one such as Preact) keeps the bundle small for phones and makes a later Capacitor wrap trivial. A heavy SSR framework isn't needed.
 
 ## 2. Repository layout (proposal)
@@ -27,20 +31,24 @@
 ├─ src/
 │  ├─ api/openMeteo.ts     # URL builders + fetch + normalisation (imperial units)
 │  ├─ score/score.ts       # pure scoring (doc 01 §4)
-│  ├─ ui/…                 # views: beach picker, today card, 5-day strip, hourly chart, details
+│  ├─ types/               # shared contracts (architect), e.g. auth.ts (VerifiedCaller, AuthResult, JobIdentity)
+│  ├─ auth/…               # Supabase browser client, sign-in/up/out, OAuth, reset; no rendering (D-007, proposed)
+│  ├─ ui/…                 # views: beach picker, today card, 5-day strip, hourly chart, details, auth screens
 │  └─ console/…            # Agent Console front-end
 ├─ netlify/functions/      # server code (outside the publish dir, as Netlify recommends)
 │  ├─ agents.mts           # GET  /api/agents
-│  ├─ session.mts          # POST /api/session (login) / DELETE (logout)
 │  ├─ chat.mts             # POST /api/chat (streaming)
 │  ├─ jobs.mts             # POST /api/jobs (enqueue), GET /api/jobs/:id (poll)
-│  ├─ agent-run.mts        # background: true (long agent jobs, up to 15 min)
+│  ├─ agent-run.mts        # background: true (long agent jobs, up to 15 min); trusts only the job MAC
 │  ├─ proposals.mts        # GET /api/proposals/:id, POST /api/proposals/:id/approve|reject
-│  └─ _lib/                # auth.ts, github.ts, allowlist.ts, agents.ts, ratelimit.ts
+│  └─ _lib/                # supabase-auth.ts (token + role), auth.ts (requireSuperAdmin), github.ts, allowlist.ts, agents.ts, ratelimit.ts
+├─ supabase/               # migrations: profiles, trigger, RLS, revokes (D-007, proposed; git only)
 ├─ .claude/agents/*.md     # agent definitions (read by the Agent Console)
 ├─ tests/                  # unit (vitest), e2e + a11y (playwright)
 └─ docs/                   # this research
 ```
+
+There is no `session.mts`: sign-in moves to Supabase, so `/api/session` goes away (proposed, [D-007](decisions.md)). The auth pages `/auth/callback` (Google PKCE return) and `/auth/confirm` (verify-only email link) are static front-end routes, not Functions. Functions import only **types** from `src/**`.
 
 ## 3. Request flow
 
@@ -50,9 +58,13 @@ Phone (PWA) ──HTTPS──▶ Netlify CDN: index.html, JS, CSS, manifest, sw.
      ├──HTTPS (CORS)──▶ api.open-meteo.com/v1/forecast         (keyless, per-user IP)
      ├──HTTPS (CORS)──▶ marine-api.open-meteo.com/v1/marine
      │
-     └──/api/* (same origin, cookie)──▶ Netlify Functions ──▶ api.anthropic.com  (ANTHROPIC_API_KEY)
-                                              │            └─▶ api.github.com     (GITHUB_TOKEN, one repo)
-                                              └─▶ Netlify Blobs (sessions, jobs, proposals, rate-limit counters)
+     ├──HTTPS (CORS)──▶ <ref>.supabase.co/auth/v1               (sign-in, publishable key; D-007 proposed)
+     │
+     └──/api/* (same origin, Authorization: Bearer <Supabase access token>)
+              ──▶ Netlify Functions ──▶ <ref>.supabase.co  (JWKS; profiles.role read with the caller's token)
+                        │            ──▶ api.anthropic.com  (ANTHROPIC_API_KEY)
+                        │            └─▶ api.github.com     (GITHUB_TOKEN, one repo)
+                        └─▶ Netlify Blobs (jobs, proposals, transcripts, rate-limit counters, audit)
 GitHub commit on main ──▶ Netlify continuous deployment ──▶ new deploy ──▶ SW update prompt in installed apps
 ```
 
@@ -86,7 +98,9 @@ export const config: Config = {
 - **Background:** `export const config = { background: true, path: "/api/agent-run" }` (the older `-background` filename suffix still works). Background functions **can't stream** and their return value is discarded, so write results somewhere (Blobs) and let the client poll.
 - **Environment variables:** read with `process.env.NAME` (or `Netlify.env.get`). **Variables declared in `netlify.toml` are not available to Functions**: set secrets in the UI/CLI/API. Values up to 5,000 characters. **On the Free plan ([D-004](decisions.md)) variables can't be scoped:** every variable is visible to builds *and* Functions (scopes are Pro+).
 - **Secrets Controller** (secret values are write-only, and **secret scanning fails the build** if a value appears in repo code or build output) is a **Personal+** feature and **not available on Free** ([D-004](decisions.md)). We replace it with **our own post-build scan** (`npm run build` ends with a script that fails if any secret env value or a known key prefix such as `sk-ant-` or `github_pat_` appears in `dist/`). Mark the variables secret if the plan is upgraded.
-- **Rate limiting in code** (`config.rateLimit`) works on **all plans** for functions/edge functions/redirects; it aggregates per IP+domain; window up to **180 s**; enforcement can lag **up to 10 s**. The action is a 429 or a rewrite. Per-domain fair-share needs Enterprise. **The Free plan allows only 2 code-based rules per project** ([D-004](decisions.md)): one on `/api/session`, one on the Function that serves `/api/chat` and `/api/jobs`. Every other limit is an app-level counter in Blobs.
+- **Rate limiting in code** (`config.rateLimit`) works on **all plans** for functions/edge functions/redirects; it aggregates per IP+domain; window up to **180 s**; enforcement can lag **up to 10 s**. The action is a 429 or a rewrite. Per-domain fair-share needs Enterprise. **The Free plan allows only 2 code-based rules per project** ([D-004](decisions.md)): one on the Function that serves `/api/chat` and `/api/jobs`, and one on the proposals/approve Function. Every other limit is an app-level counter in Blobs.
+  - The second rule used to be on `/api/session`. With Supabase Auth (proposed, [D-007](decisions.md)) that route is gone, and Supabase's own Auth rate limits cover sign-in and sign-up.
+  - Otto (doc 04 §5.5) confirms the routes.
 - **Region:** optional `region` per function; default is fine (the Anthropic and GitHub APIs are global).
 - **Bundling files into a function:** `[functions] included_files = [".claude/agents/*.md"]` in `netlify.toml` lets `agents.mts` read the agent definitions at runtime (or generate `agents.json` at build time; see doc 04).
 
@@ -97,7 +111,7 @@ export const config: Config = {
 - Limits: store name ≤ 64 bytes, key ≤ 600 bytes, object ≤ 5 GB. Default region `us-east-2`.
 - `getDeployStore` is per-deploy (used by build plugins); we want `getStore` so jobs survive the redeploy that an approval triggers.
 
-Stores we'll use: `sessions`, `jobs`, `proposals`, `ratelimit`, `audit`.
+Stores we'll use: `jobs`, `proposals`, `conversations`, `ratelimit`, `audit`. No `sessions` store: sessions are Supabase's (proposed, [D-007](decisions.md)). Blobs stays the console's only data store; the only Supabase table is `public.profiles`.
 
 ## 5. `netlify.toml` (starting point)
 
@@ -120,7 +134,7 @@ Stores we'll use: `sessions`, `jobs`, `proposals`, `ratelimit`, `audit`.
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    Content-Security-Policy = "default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com https://<project-ref>.supabase.co; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "geolocation=(self), camera=(), microphone=()"
@@ -134,9 +148,21 @@ Stores we'll use: `sessions`, `jobs`, `proposals`, `ratelimit`, `audit`.
   for = "/api/*"
   [headers.values]
     Cache-Control = "no-store"
+
+# Auth return pages carry ?code= / ?token_hash= (D-007, proposed)
+[[headers]]
+  for = "/auth/*"
+  [headers.values]
+    Cache-Control = "no-store"
+    Referrer-Policy = "no-referrer"
 ```
 
-The CSP's `connect-src` deliberately lists only Open-Meteo hosts and our own origin: the browser never talks to Anthropic or GitHub.
+The CSP's `connect-src` deliberately lists only Open-Meteo hosts, our own origin and, with Supabase Auth (proposed, [D-007](decisions.md)), exactly one Supabase host: `https://<project-ref>.supabase.co` (Auth, JWKS and the Data API). Replace `<project-ref>` with the real one; no wildcard `*.supabase.co`. The browser never talks to Anthropic or GitHub.
+- Continue with Google is a **top-level navigation** (our origin → Supabase → Google → back), not a `fetch`, so it needs no `connect-src` entry.
+- The Google button is our own HTML with a self-hosted logo, and there is no CAPTCHA script. So `script-src 'self'` stays as it is.
+- The `/auth/*` block keeps one-time codes out of caches and `Referer` headers (Pip's recommendation). Penny verifies two things (**to verify**). First, that `/auth/*` pages also get the `/*` CSP when both blocks match. Second, how a header set in both blocks (`Referrer-Policy`) combines. Netlify's headers page says values with the same field name are "collapsed into one header" (<https://docs.netlify.com/manage/routing/headers/>).
+- With tokens in `localStorage`, this CSP and `textContent`-only rendering are the console's main defence against token theft ([`architecture/auth.md`](architecture/auth.md) §7).
+- Penny owns the final `netlify.toml` / `_headers`.
 
 ## 6. Deploys
 
@@ -157,14 +183,26 @@ Scopes and the "secret" flag need Pro / Personal plans. On Free ([D-004](decisio
 | `GITHUB_TOKEN` | Functions | ✅ | Fine-grained PAT, this repo only, Contents R/W (doc 04) |
 | `GITHUB_REPO` | Functions | — | `jacobodgb99/BeachDay` |
 | `GITHUB_BRANCH` | Functions | — | `main` |
-| `CONSOLE_PASSWORD_HASH` | Functions | ✅ | scrypt/argon2 hash of the console password (never the plain text) |
-| `SESSION_SECRET` | Functions | ✅ | HMAC key for session cookies |
+| `VITE_SUPABASE_URL` | Builds **and** Functions | — (public) | `https://<project-ref>.supabase.co`. Bundled into the browser **and** read by Functions (`process.env`), one source of truth (D-007, proposed) |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Builds **and** Functions | — (public) | `sb_publishable_…`, safe to expose, limited by RLS. Functions fail closed unless it starts with `sb_publishable_` (D-007, proposed) |
+| `JOB_HMAC_KEY` | Functions | ✅ | ≥ 32 random bytes; MACs the job identity at enqueue (D-007, proposed; [auth.md](architecture/auth.md) §8) |
+| `GITHUB_READ_TOKEN` | Functions | ✅ | Fine-grained PAT, this repo, Contents **Read** only, for agent-job read tools (console rules, `docs/security/`) |
+| `CONSOLE_COMMITS_ENABLED` | Functions | — | Kill switch: Approve commits only when `"true"` |
+| ~~`CONSOLE_PASSWORD_HASH`~~ | — | — | **Removed** with Supabase Auth (D-007, proposed). Was the scrypt hash of the console password |
+| ~~`SESSION_SECRET`~~ | — | — | **Removed** with Supabase Auth (D-007, proposed). Was the HMAC key for session cookies |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any `sb_secret_…` value | — | — | **Must never be set.** They bypass RLS. Every Function fails closed (HTTP 500) if one is, the same pattern as `ANTHROPIC_BASE_URL` |
 | `CLAUDE_MODEL_DEFAULT` | Functions | — | e.g. `claude-opus-5-5` |
 | `AGENT_DAILY_TOKEN_BUDGET` | Functions | — | spend guardrail |
+
+Set every variable in the Netlify UI/CLI, **not** `netlify.toml`: "Environment variables declared in a Netlify configuration file (`netlify.toml`) are not available to serverless functions". On Free, the two `VITE_SUPABASE_*` values reach both the build and Functions automatically. After a plan upgrade, scope them to **both**.
+- Only those two `VITE_` names are allowed to hold Supabase values, and they are public by design.
+- The `dist/` scan must fail on `sb_secret_`, on a JWT whose payload has `"role":"service_role"`, and on the values of every ✅ variable. It must pass `sb_publishable_…` and the project URL (Ward and Penny).
 
 Use different values for Deploy Previews (Netlify supports per-context values). Regardless of values, the approve Function refuses to commit unless `context.deploy.context === "production"` ([D-003](decisions.md)).
 
 ## 8. Front-end data flow (forecast)
+
+The forecast never waits for Supabase. `src/auth/` is loaded with a dynamic `import()` only when someone opens account or console UI. If Supabase is down or the Free project is paused, the app shows forecasts as usual and the console shows "Sign-in unavailable" (fail closed; [auth.md](architecture/auth.md) §12).
 
 1. Load `beaches.json` → user picks a beach (remember it in `localStorage`; optional "nearest beach" via geolocation with permission).
 2. Fire **two requests in parallel**: forecast (hourly + daily, `forecast_days=5`, imperial units, `timezone=America/New_York`) and marine (hourly `wave_height`, `sea_surface_temperature`, …, `length_unit=imperial`, `temperature_unit=fahrenheit`, at the beach's `marineLat/Lon`).
@@ -187,3 +225,4 @@ Use different values for Deploy Previews (Netlify supports per-context values). 
 - Build hooks: <https://docs.netlify.com/build/configure-builds/build-hooks/> · Manage deploys (skip/rollback): <https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/> · Deploy overview: <https://docs.netlify.com/deploy/deploy-overview/>
 - Netlify docs index for agents: <https://docs.netlify.com/llms.txt> (append `.md` to any docs URL for Markdown)
 - Open-Meteo terms (Netlify rate-limit note): <https://open-meteo.com/en/terms>
+- Supabase (D-007, proposed): API keys <https://supabase.com/docs/guides/api/api-keys> · JWTs and JWKS <https://supabase.com/docs/guides/auth/jwts> · Redirect URLs <https://supabase.com/docs/guides/auth/redirect-urls> · Auth rate limits <https://supabase.com/docs/guides/auth/rate-limits> · Production checklist (Free-plan pausing) <https://supabase.com/docs/guides/deployment/going-into-prod>. All further sources are in [`architecture/auth.md`](architecture/auth.md).
