@@ -6,17 +6,17 @@ import { startMockAnthropic } from "./mock-anthropic.ts";
 import { chatHandler, readSse, modelFor, type TranscriptStore } from "./chat.ts";
 
 const agent = { name: "ux-designer-apple-hig", model: "sonnet", effort: "medium" as const, systemPrompt: "You are Wren." };
-// In-memory stand-in for the Blobs transcript store; conversations belong to a session.
+// In-memory stand-in for the Blobs transcript store; conversations belong to a user (the verified `sub`).
 const memoryStore = () => {
-  const m = new Map<string, { sessionId: string; messages: any[] }>([["c1", { sessionId: "sess1", messages: [] }]]);
+  const m = new Map<string, { ownerId: string; messages: any[] }>([["c1", { ownerId: "user-1", messages: [] }]]);
   const store: TranscriptStore = {
-    async load(id, sid) { const c = m.get(id); return c && c.sessionId === sid ? c.messages : null; },
-    async save(id, sid, messages) { m.set(id, { sessionId: sid, messages }); },
+    async load(id, sid) { const c = m.get(id); return c && c.ownerId === sid ? c.messages : null; },
+    async save(id, sid, messages) { m.set(id, { ownerId: sid, messages }); },
   };
   return { m, store };
 };
-const call = (client: Anthropic, store = memoryStore().store, body: object = { conversationId: "c1", text: "Is Saturday good?" }, sessionId = "sess1") =>
-  chatHandler(client, agent, store, sessionId)(new Request("https://beachday.example/api/chat", { method: "POST", body: JSON.stringify(body) }));
+const call = (client: Anthropic, store = memoryStore().store, body: object = { conversationId: "c1", text: "Is Saturday good?" }, ownerId = "user-1") =>
+  chatHandler(client, agent, store, ownerId)(new Request("https://beachday.example/api/chat", { method: "POST", body: JSON.stringify(body) }));
 
 test("relays text deltas and finishes with stop_reason and usage", async () => {
   const mock = await startMockAnthropic("ok");
@@ -62,7 +62,7 @@ test("model aliases map to API IDs; unknown falls back to the default", () => {
   assert.equal(modelFor("something-else"), "claude-opus-5-5");
 });
 
-test("history comes from the server: client-sent messages are ignored, other sessions' conversations are refused", async () => {
+test("history comes from the server: client-sent messages are ignored, other users' conversations are refused", async () => {
   const mock = await startMockAnthropic("ok");
   const client = new Anthropic({ apiKey: "k", baseURL: mock.url, maxRetries: 0 });
   const { m, store } = memoryStore();

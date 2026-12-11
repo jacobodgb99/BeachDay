@@ -1,5 +1,5 @@
-// netlify/functions/chat.mts (shape). A streaming Netlify Function: auth already checked by the caller
-// (see security-expert examples). Relays Claude text deltas to the browser as our own minimal SSE format.
+// netlify/functions/chat.mts (shape). A streaming Netlify Function: requireSuperAdmin already ran (doc 04 §5.2)
+// and passed the verified caller's user id (JWT `sub`) as ownerId. Relays Claude text deltas to the browser as our own minimal SSE format.
 // Docs: Netlify streaming functions return a Response with a ReadableStream body (60 s limit);
 // Claude streaming events: message_start → content_block_* → message_delta → message_stop.
 import Anthropic from "@anthropic-ai/sdk";
@@ -16,16 +16,16 @@ type Agent = { name: string; model?: string; effort?: "low" | "medium" | "high";
  *  from the client is untrusted input… keep the authoritative transcript on the server and accept only a
  *  server-issued conversation or message identifier from the client." */
 export interface TranscriptStore {
-  load(conversationId: string, sessionId: string): Promise<Anthropic.MessageParam[] | null>;
-  save(conversationId: string, sessionId: string, messages: Anthropic.MessageParam[]): Promise<void>;
+  load(conversationId: string, ownerId: string): Promise<Anthropic.MessageParam[] | null>;
+  save(conversationId: string, ownerId: string, messages: Anthropic.MessageParam[]): Promise<void>;
 }
 
-export function chatHandler(client: Anthropic, agent: Agent, store: TranscriptStore, sessionId: string) {
+export function chatHandler(client: Anthropic, agent: Agent, store: TranscriptStore, ownerId: string) {
   return async (req: Request): Promise<Response> => {
     const { conversationId, text } = (await req.json()) as { conversationId: string; text: string };
     if (typeof text !== "string" || text.length === 0 || text.length > 8000) return Response.json({ error: "Message must be 1–8000 characters." }, { status: 400 });
-    const history = await store.load(conversationId, sessionId);
-    if (!history) return Response.json({ error: "Unknown conversation." }, { status: 404 });   // also: not this session's
+    const history = await store.load(conversationId, ownerId);
+    if (!history) return Response.json({ error: "Unknown conversation." }, { status: 404 });   // also: not this user's
     const messages: Anthropic.MessageParam[] = [...history, { role: "user", content: text }];
     const enc = new TextEncoder();
     const send = (c: ReadableStreamDefaultController, event: string, data: unknown) =>
@@ -45,7 +45,7 @@ export function chatHandler(client: Anthropic, agent: Agent, store: TranscriptSt
           const final = await stream.finalMessage();
           // Always look at stop_reason before trusting the content.
           const reply = final.content.filter((b) => b.type === "text").map((b: any) => b.text).join("");
-          await store.save(conversationId, sessionId, [...messages, { role: "assistant", content: reply }]);
+          await store.save(conversationId, ownerId, [...messages, { role: "assistant", content: reply }]);
           send(controller, "done", { stop_reason: final.stop_reason, usage: final.usage });
         } catch (err) {
           const status = (err as any)?.status;

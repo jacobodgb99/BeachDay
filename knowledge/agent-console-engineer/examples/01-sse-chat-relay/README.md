@@ -7,7 +7,7 @@ What good looks like:
 - `stop_reason` and cumulative `usage` are reported at the end (for budgets).
 - The SDK timeout (55 s) stays under Netlify's 60 s limit for streaming Functions.
 - A 529 is retried by the SDK; a persistent 529 becomes a friendly `error` event, not a hung request.
-- **The transcript lives on the server** (Blobs). The browser sends only `{conversationId, text}`. OWASP: "Conversation history received from the client is untrusted input". A test shows an injected fake assistant turn is ignored and another session's conversation returns 404.
+- **The transcript lives on the server** (Blobs). The browser sends only `{conversationId, text}`. OWASP: "Conversation history received from the client is untrusted input". A test shows an injected fake assistant turn is ignored and another user's conversation returns 404 (transcripts are keyed by the verified user id, `sub`).
 - The browser reads the stream with `fetch` + `TextDecoderStream`. `EventSource` can't send a POST body.
 
 The test runs the SDK against `mock-anthropic.ts`, a local server that replays the SSE sequence from the streaming docs, so no key is needed and no money is spent.
