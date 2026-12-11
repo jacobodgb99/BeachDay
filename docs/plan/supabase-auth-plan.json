@@ -1,0 +1,233 @@
+{
+  "goal": "Design Supabase Auth for Beach Day (email+password, Google, profiles with role, super_admin-only console, every Function checks token + role) and add the supabase-auth-engineer agent. Docs, agents, skills and knowledge only; no app code.",
+  "decisions": [
+    "D-001",
+    "D-003",
+    "D-004",
+    "D-005",
+    "D-006",
+    "D-007 (Proposed)"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "owner": "meta-agent-builder",
+      "title": "New agent file, new skills, brains row, roster, CLAUDE.md team table and owner rows, skill wiring, validator",
+      "writes": [
+        ".claude/agents/supabase-auth-engineer.md",
+        ".claude/agents/orchestrator.md",
+        ".claude/skills/supabase-auth/SKILL.md",
+        ".claude/skills/supabase-row-level-security/SKILL.md",
+        ".claude/skills/oauth-google-sign-in/SKILL.md",
+        "docs/agent-brains.md",
+        "docs/expert-roster.md",
+        "CLAUDE.md"
+      ],
+      "deps": [],
+      "done": [
+        "validator 0 errors, 13 agents",
+        "no Agent tool on the new agent",
+        "persona name unique"
+      ]
+    },
+    {
+      "id": "T2",
+      "owner": "meta-agent-builder",
+      "title": "knowledge/supabase-auth-engineer: sourced notes and runnable examples (RLS in PGlite, JWKS guard with jose, redirect handling)",
+      "writes": [
+        "knowledge/supabase-auth-engineer/docs/auth-overview.md",
+        "knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite/rls.test.mjs",
+        "knowledge/supabase-auth-engineer/examples/02-function-token-and-role-guard/guard.test.ts",
+        "knowledge/run-all-examples.sh",
+        "knowledge/README.md"
+      ],
+      "deps": [],
+      "done": [
+        "every claim has a source link",
+        "examples run offline in the runner",
+        "expect-fail checks prove the guards bite",
+        "no real keys"
+      ]
+    },
+    {
+      "id": "T3",
+      "owner": "software-architect",
+      "title": "Auth architecture doc (incl. the lead's setup checklist), D-007 Proposed (+ D-001/D-004 amendment notes), docs/03 all sections incl. 5 (CSP) and 7 (env vars), docs/README index",
+      "writes": [
+        "docs/architecture/auth.md",
+        "docs/decisions.md",
+        "docs/03-architecture.md",
+        "docs/README.md"
+      ],
+      "deps": [],
+      "done": [
+        "every factual claim sourced or marked to verify",
+        "D-007 status Proposed",
+        "no Accepted decision text rewritten"
+      ]
+    },
+    {
+      "id": "T4",
+      "owner": "ux-designer-apple-hig",
+      "title": "Auth flows, states, copy and accessibility (sign up, confirm, log in, Google, forgot/reset, log out, not authorised, auth unavailable)",
+      "writes": [
+        "docs/design/ux/auth-flows.md"
+      ],
+      "deps": [],
+      "done": [
+        "state table per screen",
+        "copy lint passes on the auth strings",
+        "WCAG 3.3.8 and autocomplete covered"
+      ]
+    },
+    {
+      "id": "T5",
+      "owner": "mobile-pwa-expert",
+      "title": "Research: OAuth redirects and session storage in installed PWAs (iOS Home Screen, Android WebAPK); service-worker rules for auth traffic",
+      "writes": [
+        "knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md"
+      ],
+      "deps": [],
+      "done": [
+        "sourced or marked to verify",
+        "SW never caches auth or Supabase responses"
+      ]
+    },
+    {
+      "id": "T6",
+      "owner": "security-expert",
+      "title": "docs/security threat model + console rules (bearer tokens, role escalation, OAuth redirect abuse, token replay, paused project); retire the password-gate example; dist scan patterns",
+      "writes": [
+        "docs/security/threat-model.md",
+        "docs/security/console-rules.md",
+        "knowledge/security-expert/examples/03-path-allowlist-and-secret-scan/scan-dist.ts"
+      ],
+      "deps": [
+        "T2",
+        "T3"
+      ],
+      "done": [
+        "each threat has a mitigation and a test id",
+        "security examples pass",
+        "no dangling password-gate references in Ward's files"
+      ]
+    },
+    {
+      "id": "T7",
+      "owner": "agent-console-engineer",
+      "title": "docs/04: super_admin gate on Agents page, chat, jobs, proposals and Approve; every Function checks token + role; build order",
+      "writes": [
+        "docs/04-agent-console.md"
+      ],
+      "deps": [
+        "T3"
+      ],
+      "done": [
+        "no CONSOLE_PASSWORD_HASH or /api/session left except as superseded",
+        "every /api route listed with its check"
+      ]
+    },
+    {
+      "id": "T8",
+      "owner": "qa-engineer",
+      "title": "docs/05 auth test plan: 401/403 matrix, RLS tests, auth E2E with mocked Supabase, accessible auth forms",
+      "writes": [
+        "docs/05-testing-and-accessibility.md"
+      ],
+      "deps": [
+        "T3",
+        "T4"
+      ],
+      "done": [
+        "every route x {no token, expired, wrong iss/aud, role user, super_admin}",
+        "RLS cases listed"
+      ]
+    },
+    {
+      "id": "T9",
+      "owner": "netlify-engineer",
+      "title": "Netlify knowledge: env vars, CSP connect-src, rate-limit rules, fail-closed guard if a Supabase secret key is set; review docs/03 sections 5 and 7 (Ellis owns the file) and report fixes as Needs",
+      "writes": [
+        "knowledge/netlify-engineer/docs/environment-variables-and-ai-gateway.md",
+        "knowledge/netlify-engineer/docs/headers-redirects-and-netlify-toml.md",
+        "knowledge/netlify-engineer/examples/02-function-guards/guards.ts"
+      ],
+      "deps": [
+        "T3"
+      ],
+      "done": [
+        "netlify examples pass",
+        "credit impact stated (expected: none)"
+      ]
+    },
+    {
+      "id": "T10",
+      "owner": "meta-agent-builder",
+      "title": "Update existing skills and CLAUDE.md rules/decisions to the new design; apply runner and knowledge README lines from T6/T9",
+      "writes": [
+        ".claude/skills/web-app-security/SKILL.md",
+        ".claude/skills/secrets-management/SKILL.md",
+        ".claude/skills/threat-modeling/SKILL.md",
+        ".claude/skills/security-testing/SKILL.md",
+        ".claude/skills/llm-agent-security/SKILL.md",
+        ".claude/skills/technical-decision-records/SKILL.md",
+        "CLAUDE.md",
+        "knowledge/run-all-examples.sh",
+        "knowledge/README.md"
+      ],
+      "deps": [
+        "T1",
+        "T2",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "done": [
+        "validator 0 errors",
+        "runner all pass",
+        "stale-reference grep clean"
+      ]
+    },
+    {
+      "id": "T11",
+      "owner": "security-expert",
+      "title": "Security review of T1-T9 outputs: go/no-go with Needs per owner",
+      "writes": [],
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "done": [
+        "review verdict recorded in docs/security",
+        "every finding routed"
+      ]
+    },
+    {
+      "id": "T12",
+      "owner": "orchestrator",
+      "title": "Build plan and task board; route Needs; final checks; hand commit/push to the main session",
+      "writes": [
+        "docs/plan/supabase-auth-plan.md",
+        "docs/plan/supabase-auth-plan.json"
+      ],
+      "deps": [
+        "T10",
+        "T11"
+      ],
+      "done": [
+        "board matches reality",
+        "validator 0 errors",
+        "runner all pass",
+        "no secrets in diff"
+      ]
+    }
+  ]
+}
