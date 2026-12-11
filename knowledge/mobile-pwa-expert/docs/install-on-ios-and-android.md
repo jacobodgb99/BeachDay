@@ -32,4 +32,4 @@ MDN: `beforeinstallprompt` "is non-standard and currently only implemented in Ch
 ## Beach Day rules
 - Android: our Install button only after `beforeinstallprompt`. Never nag; once dismissed, hide for 30 days.
 - iOS: a one-time, dismissible hint ("Tap Share, then Add to Home Screen") only in a browser tab, never in standalone.
-- See `examples/02-install-and-update-flow`.
+- See `examples/02-offline-and-update-flow`.

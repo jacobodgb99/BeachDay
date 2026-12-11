@@ -102,24 +102,39 @@ Lifecycle (MDN, "Using Service Workers"): `register()` → `install` (pre-cache 
 | App shell (`/`, `index.html`, JS, CSS, icons, `beaches.json`) | **Pre-cache** at install, versioned cache name (`shell-v{BUILD_ID}`) | Opens instantly and offline |
 | Open-Meteo `api.open-meteo.com` / `marine-api.open-meteo.com` | **Network-first with a timeout (~4 s), fall back to cache**; store a copy in the cache (or IndexedDB) stamped with fetch time | Users want fresh data; offline shows "Last updated 7:42 am" |
 | `/api/*` (our Functions, Agent Console) | **Network only**, never cached | Auth, freshness, no secrets in caches |
-| Everything else | Network, fall back to cache | |
+| Any other origin (`*.supabase.co`, `accounts.google.com`, anything not Open-Meteo) and every non-GET request | **Not intercepted**: return early, no `respondWith` | Sign-in traffic carries tokens and one-time codes. A controlled page's cross-origin `fetch()` does reach the worker. *Proposed D-007* |
+| `/auth/callback`, `/auth/confirm` (sign-in return and email-link pages) | **Network first, never stored.** Offline: the exact `/` shell, so the app can say "Reconnect to finish signing in" | The URL carries a single-use `?code=` or `token_hash`. *Proposed D-007* |
+| Shell navigations (`/`, `/?code=…`, `/?source=pwa`) | Cache first, looked up with `ignoreSearch: true`, then network | A full-URL lookup of `/?code=…` misses the cache and fails offline |
+| Other same-origin GETs | Pre-cache or network. **No runtime `cache.put`** except the Open-Meteo handler | Nothing seen at runtime (an auth URL, a token) can reach Cache Storage |
 
 ```js
-// sw.js (sketch)
+// sw.js (sketch). Auth rules are part of the Proposed D-007 design (Supabase Auth).
+// Runnable, tested version of the auth rules: knowledge/mobile-pwa-expert/examples/03-auth-safe-service-worker
 const SHELL = `shell-${self.BUILD_ID ?? 'v1'}`;
 const DATA = 'forecast-v1';
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SHELL).then(c => c.addAll(['/', '/index.html', '/app.js', '/styles.css', '/data/beaches.json', '/icons/icon-192.png']))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => ![SHELL, DATA].includes(k)).map(k => caches.delete(k))))));
 self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET') return;                                    // POST /auth/v1/token etc.: untouched
+  if (url.hostname.endsWith('open-meteo.com')) { e.respondWith(networkFirst(req, DATA, 4000)); return; }  // the only runtime cache.put
+  if (url.origin !== location.origin) return;                          // *.supabase.co, accounts.google.com: untouched
   if (url.pathname.startsWith('/api/')) return;                        // network only
-  if (url.hostname.endsWith('open-meteo.com')) { e.respondWith(networkFirst(e.request, DATA, 4000)); return; }
-  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+  if (req.mode === 'navigate') {
+    if (url.pathname.startsWith('/auth/')) {                           // network first, never stored; exact '/' shell offline
+      e.respondWith(fetch(req).catch(() => caches.match('/')));
+    } else if (url.pathname === '/') {                                 // ignoreSearch for the shell only
+      e.respondWith(caches.match('/', { ignoreSearch: true }).then(r => r || fetch(req)));
+    }
+    return;                                                            // other paths (e.g. /console/): network
+  }
+  e.respondWith(caches.match(req).then(r => r || fetch(req)));         // pre-cached assets, else network; no put
 });
 ```
 
 Rules:
 - **Version the shell cache from the build** (Netlify `COMMIT_REF`/`BUILD_ID`, injected at build time) so an agent-approved redeploy reaches installed apps. On update, show "New version available → Reload" (listen for `controllerchange` / a waiting worker) instead of reloading silently.
+- **Sign-in rules (Proposed D-007, Supabase Auth; sources and tests in `knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md`):** never respond to or cache `*.supabase.co`, Google, non-GET requests or `/api/*`; never store a navigation response; no per-user data in Cache Storage (so logout needs no cache purge); `?code=` and `token_hash` URLs are never cached. Do not show the update prompt over the "Signing you in…" state: reloading would spend the single-use code. If D-007 is not accepted, drop these rows and the `/auth/` branch; the rest of this section stands.
 - Serve `sw.js` with `Cache-Control: no-cache` (Netlify `_headers`) so browsers pick up new workers.
 - Optionally use **Workbox** (Capacitor's docs recommend it over hand-writing SWs); a ~60-line hand-written SW is fine for this size of app and has no build dependency.
 - **Storage on iOS:** WebKit evicts per origin, least recently used, under storage pressure or after a period without interaction. Home Screen web apps have the same quotas as in the browser. Call `navigator.storage.persist()` (WebKit grants it based on heuristics such as being a Home Screen web app). Keep the offline payload small (a few forecasts) and **never assume cached data survives**.
@@ -145,7 +160,7 @@ Rules:
 - [ ] HTTPS (Netlify) and manifest linked on every HTML page (including `/console/`).
 - [ ] 192 and 512 icons, a 512 maskable icon, a 180 apple-touch-icon.
 - [ ] `display: standalone`, `start_url`, `scope`, `id`, `theme_color`, `background_color`.
-- [ ] `/sw.js` at the root, `Cache-Control: no-cache`, versioned caches, `/api/*` never cached.
+- [ ] `/sw.js` at the root, `Cache-Control: no-cache`, versioned caches, `/api/*` never cached; Supabase, Google and `/auth/*` URLs never cached (Proposed D-007).
 - [ ] Offline: last forecast with a "Last updated" timestamp; clear offline banner.
 - [ ] Android custom install button (`beforeinstallprompt`); iOS "Add to Home Screen" hint.
 - [ ] Update flow ("New version available").
