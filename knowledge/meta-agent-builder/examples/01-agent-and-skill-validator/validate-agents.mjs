@@ -41,6 +41,8 @@ for (const dir of existsSync(skillsDir) ? readdirSync(skillsDir) : []) {
 // Agents
 const agentsDir = join(root, ".claude/agents");
 const names = new Set();
+const MODELS = new Set(["opus", "sonnet", "haiku", "fable", "inherit"]);
+const agents = [];
 for (const f of readdirSync(agentsDir).filter((n) => n.endsWith(".md"))) {
   const p = join(agentsDir, f), base = f.slice(0, -3);
   const r = frontmatter(p); if (!r) continue;
@@ -66,12 +68,33 @@ for (const f of readdirSync(agentsDir).filter((n) => n.endsWith(".md"))) {
   const k = join(root, "knowledge", base);
   if (!nonEmptyDir(join(k, "docs")) || !nonEmptyDir(join(k, "examples"))) err(f, `knowledge/${base}/docs and /examples must exist and be non-empty`);
   for (const h of ["## Role", "## Report format"]) if (!body.includes(h)) warnings.push(`${f}: no "${h}" section`);
+  // Brain and personality (docs/agent-brains.md)
+  if (!MODELS.has(String(fm.model ?? ""))) err(f, `model must be one of ${[...MODELS].join(", ")} (got "${fm.model ?? ""}")`);
+  const pers = body.match(/^## Personality\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  const who = pers?.[1].match(/^I'm \*\*([A-Z][a-z]+)\*\*/);
+  if (!who) err(f, 'missing "## Personality" section starting "I\'m **Name**"');
+  else agents.push({ name: base, first: who[1], model: String(fm.model) });
   const rf = body.split("## Report format")[1]?.split(/\n## /)[0] ?? "";
   if (body.includes("## Report format") && !/(\*\*Needs\*\*|Needs:)/.test(rf)) err(f, 'report format must include a Needs field (handoffs or "none")');
 }
 // Roster cross-check (Beach Day only)
 const roster = join(root, "docs/expert-roster.md");
 if (existsSync(roster)) { const t = readFileSync(roster, "utf8"); for (const n of names) if (!t.includes(n)) err("docs/expert-roster.md", `agent ${n} not in roster`); }
+
+// Brains cross-check: each agent has a row "| [`name`](...) | **First** | `model` |" (Beach Day only)
+const brains = join(root, "docs/agent-brains.md");
+if (existsSync(brains)) {
+  const t = readFileSync(brains, "utf8");
+  for (const a of agents) {
+    const row = t.split("\n").find((l) => l.startsWith(`| [\`${a.name}\`]`));
+    if (!row) { err("docs/agent-brains.md", `no row for ${a.name}`); continue; }
+    const [, , first, model] = row.split("|").map((c) => c.trim());
+    if (first !== `**${a.first}**`) err("docs/agent-brains.md", `${a.name}: name ${first} differs from the agent file (**${a.first}**)`);
+    if (model !== `\`${a.model}\``) err("docs/agent-brains.md", `${a.name}: model ${model} differs from the agent file (${a.model})`);
+  }
+  const firsts = agents.map((a) => a.first);
+  for (const n of new Set(firsts)) if (firsts.filter((x) => x === n).length > 1) err("docs/agent-brains.md", `first name ${n} is used twice`);
+}
 
 warnings.forEach((w) => console.log(`warn  ${w}`));
 errors.forEach((e) => console.log(`ERROR ${e}`));

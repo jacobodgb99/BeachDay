@@ -2,26 +2,26 @@
 
 Beach Day is an installable PWA on Netlify. You pick a South Florida beach and see whether today and the next few days are good beach days, scored from the free Open-Meteo forecast and marine APIs. It also has an **Agent Console** (`/console/`). The console lists the agents below and lets the project lead chat with them. Agents can propose code changes, and a change is committed to GitHub (and redeployed by Netlify) only after the lead clicks **Approve**.
 
-Read first: [`docs/README.md`](docs/README.md) (index) · [`docs/decisions.md`](docs/decisions.md) (overrides everything else) · [`docs/expert-roster.md`](docs/expert-roster.md) (team, ownership, skills) · [`knowledge/README.md`](knowledge/README.md) (each agent's sourced notes and runnable examples).
+Read first: [`docs/README.md`](docs/README.md) (index) · [`docs/decisions.md`](docs/decisions.md) (overrides everything else) · [`docs/expert-roster.md`](docs/expert-roster.md) (team, ownership, skills) · [`docs/agent-brains.md`](docs/agent-brains.md) (each agent's name, model and personality) · [`knowledge/README.md`](knowledge/README.md) (each agent's sourced notes and runnable examples).
 
 ## The team
 
-Twelve project subagents live in `.claude/agents/`. Each one preloads its skills from `.claude/skills/<skill>/SKILL.md` through the `skills:` field.
+Twelve project subagents live in `.claude/agents/`. Each has a first name, a personality and a model (`model:`), listed in `docs/agent-brains.md`: opus for the orchestrator, architect, security expert and console engineer, sonnet for everyone else. Each one preloads its skills from `.claude/skills/<skill>/SKILL.md` through the `skills:` field.
 
 | Agent | Persona | Job | Owns |
 |---|---|---|---|
-| `orchestrator` | — | Runs the team: plans, runs experts in parallel, routes every handoff, decides when work is done | `docs/plan/**` |
-| `meta-agent-builder` | — | Builds and improves the agents and skills, and evaluates changes | `.claude/agents/**`, `.claude/skills/**` (through git only) |
-| `software-architect` | — | Overall design (static front end + Functions), contracts, decision records | `docs/architecture/**`, `docs/decisions.md` drafts, shared types |
-| `open-meteo-integration-expert` | — | Open-Meteo forecast and marine integration, and the beach-day score | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**` |
-| `mobile-pwa-expert` | — | Install, offline, updates and performance on iPhone and Android | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**` |
-| `security-expert` | — | Threat model, reviews, allow-list; **veto on releases** | `docs/security/**`, `_lib/allowlist.ts`, `_lib/auth.ts` (reviewer) |
-| `agent-console-engineer` | — | The Agent Console: Claude API chat and jobs, proposals, Approve → GitHub → redeploy | `console/**`, `src/console/**`, `netlify/functions/**` |
+| `orchestrator` | **Morgan** | Runs the team: plans, runs experts in parallel, routes every handoff, decides when work is done | `docs/plan/**` |
+| `meta-agent-builder` | **Kit** | Builds and improves the agents and skills, and evaluates changes | `.claude/agents/**`, `.claude/skills/**` (through git only) |
+| `software-architect` | **Ellis** | Overall design (static front end + Functions), contracts, decision records | `docs/architecture/**`, `docs/decisions.md` drafts, shared types |
+| `open-meteo-integration-expert` | **Isobel** | Open-Meteo forecast and marine integration, and the beach-day score | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**` |
+| `mobile-pwa-expert` | **Pip** | Install, offline, updates and performance on iPhone and Android | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**` |
+| `security-expert` | **Ward** | Threat model, reviews, allow-list; **veto on releases** | `docs/security/**`, `_lib/allowlist.ts`, `_lib/auth.ts` (reviewer) |
+| `agent-console-engineer` | **Otto** | The Agent Console: Claude API chat and jobs, proposals, Approve → GitHub → redeploy | `console/**`, `src/console/**`, `netlify/functions/**` |
 | `ui-designer-apple-liquid-glass` | **Sable** | Visual design in Apple's Liquid Glass style, tokens and component specs | `docs/design/visual/**`, `src/ui/tokens.css` |
 | `ux-designer-apple-hig` | **Wren** | Flows, states, copy and accessibility, following Apple's HIG | `docs/design/ux/**`, copy deck |
-| `qa-engineer` | — | Test suites, accessibility and security tests, device passes, release sign-off | `tests/**`, test config |
-| `netlify-engineer` | — | `netlify.toml`, builds, deploys, secrets, headers, rate limits, credit budget, rollback | `netlify.toml`, `public/_headers`, build scripts, `package.json` |
-| `frontend-engineer` | — | The forecast UI built from Sable's and Wren's designs | `index.html`, `src/ui/**`, `src/main.ts` |
+| `qa-engineer` | **Tess** | Test suites, accessibility and security tests, device passes, release sign-off | `tests/**`, test config |
+| `netlify-engineer` | **Penny** | `netlify.toml`, builds, deploys, secrets, headers, rate limits, credit budget, rollback | `netlify.toml`, `public/_headers`, build scripts, `package.json` |
+| `frontend-engineer` | **Remy** | The forecast UI built from Sable's and Wren's designs | `index.html`, `src/ui/**`, `src/main.ts` |
 
 The 32 skills, and which agents share each one, are listed in `docs/expert-roster.md` §2–3.
 

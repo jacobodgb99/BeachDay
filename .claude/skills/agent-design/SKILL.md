@@ -11,6 +11,7 @@ Owner: meta-agent-builder. Shared by: orchestrator, agent-console-engineer.
 - Markdown with YAML frontmatter in `.claude/agents/<name>.md`; the body is the system prompt.
 - Required: `name` (lowercase, hyphens, no `:`), `description` (when to delegate to it; write it as "Use for …").
 - Used in this project: `model` (`opus`, `sonnet`, `haiku`, `fable` or `inherit`), `effort`, `tools`, `color`, `skills`.
+- Brains and personalities: opus for hard reasoning and costly mistakes, sonnet for everyday engineering and design, haiku for small, well-defined jobs. Every agent has a `## Personality` starting "I'm **Name**". Keep `docs/agent-brains.md` in step with the files; the validator checks it.
 - `skills:` preloads the **full** skill content at start-up (not just the description). List only skills the agent really uses; each must exist in `.claude/skills/<name>/SKILL.md` and must not set `disable-model-invocation`.
 - Don't invent frontmatter keys. Unknown keys are ignored, so a typo silently does nothing.
 - Body convention (Agent Console reads it): first section is `## Personality` (one or two sentences), then `## Role`, `## You own`, `## How you work`, `## Handoffs`.

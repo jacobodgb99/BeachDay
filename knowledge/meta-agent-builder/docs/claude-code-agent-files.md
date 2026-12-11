@@ -29,3 +29,12 @@ Source: <https://code.claude.com/docs/en/sub-agents> (fetched 2026-12)
 - Least privilege: experts get `Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch, Skill`, or fewer for reviewers. Never `Agent` (orchestrator only).
 - `skills:` lists only skills that exist in `.claude/skills/<skill>/SKILL.md`, and match the roster table.
 - Every agent body has "Before you answer" (read `knowledge/<name>/` first), Role, Owns, Workflow, Definition of Done, and Report format ending in a `Needs:` line.
+
+## Which model a subagent runs on
+Source: <https://code.claude.com/docs/en/sub-agents>. The model is resolved in this order:
+1. the `model` parameter on the Agent tool call (an alias), which overrides the file;
+2. the agent file's `model:` field;
+3. the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable;
+4. the main conversation's model.
+
+Beach Day's assignments and the reasons for them are in `docs/agent-brains.md`. The orchestrator may pass `model: haiku` only for small, well-defined subtasks, and never downgrades the opus agents.

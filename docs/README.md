@@ -12,6 +12,7 @@ These docs are the shared context for the team of expert agents that will build 
 | 04 | [Agent Console: chat, proposals, approve → commit → redeploy, security](04-agent-console.md) | console UI, Claude API functions, GitHub commits, auth, rate limits, long jobs |
 | 05 | [Testing and accessibility](05-testing-and-accessibility.md) | tests, CI, WCAG 2.2 AA, device checks |
 | — | [Expert roster (agents and skills)](expert-roster.md) | setting up the agent team, ownership, who to ask |
+| — | [Agent brains (names, models, personalities)](agent-brains.md) | which model each agent runs on and why, and who they are |
 | — | [**Decision log**](decisions.md) | everyone: decisions here override the docs above |
 
 ## Key decisions (TL;DR)

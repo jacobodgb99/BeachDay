@@ -1,7 +1,7 @@
 # 01 · An agent file, a skill file, and a validator for both
 
 **What good looks like:**
-- **Agent file** (`sample/.claude/agents/release-notes-writer.md`): the required `name` and `description` (the description says what the agent does *and when to use it*), least-privilege `tools` (no `Agent`), preloaded `skills` that exist, a one-line personality, a **"Before you answer"** section pointing at its `knowledge/` folder, a role with its *why*, owned paths, workflow steps, and a report format that ends with Needs.
+- **Agent file** (`sample/.claude/agents/release-notes-writer.md`): the required `name` and `description` (the description says what the agent does *and when to use it*), least-privilege `tools` (no `Agent`), preloaded `skills` that exist, a `## Personality` that starts "I'm **Name**", a **"Before you answer"** section pointing at its `knowledge/` folder, a role with its *why*, owned paths, workflow steps, and a report format that ends with Needs.
 - **Skill file** (`sample/.claude/skills/release-notes/SKILL.md`): a `description` that leads with the use case and says when to use it, short numbered steps, and an `<example>` block.
 - **Validator** (`validate-agents.mjs`): parses the YAML frontmatter (with the `yaml` package) and checks both the Claude Code rules and the Beach Day conventions.
 
@@ -20,6 +20,9 @@ Sources:
 | skill description present, at most 1,536 chars with `when_to_use`, folder equals `name` | docs truncation |
 | `## Before you answer` points to `knowledge/<name>/` and says "prefer it over memory"; that folder has non-empty `docs/` and `examples/` | this request |
 | report format includes a Needs field; agent listed in `docs/expert-roster.md` | team conventions |
+| `model` is `opus`, `sonnet`, `haiku`, `fable` or `inherit` | docs (aliases accepted by `model`); our convention: aliases, not pinned IDs |
+| `## Personality` starts `I'm **Name**`; each first name is used once | agent brains request |
+| `docs/agent-brains.md` has a row per agent whose name and model match the file | keeps the brains table honest |
 
 ## Run
 From `knowledge/`:
@@ -33,3 +36,4 @@ Results when written (2026-12-11):
 - The sample passes: 1 agent, 1 skill, 0 errors.
 - The real repo, **before** the "Before you answer" sections were added: 12 errors, one per agent, exit 1.
 - The real repo **after**: `12 agents, 32 skills, 0 errors, 1 warnings` (the orchestrator reports to the lead and has no "Report format" section). Exit 0.
+- After the brains checks were added: still `12 agents, 32 skills, 0 errors, 1 warnings`. Breaking it on purpose (`model: gpt` in `qa-engineer.md`, `sonnet` for Ward in the table) gave 3 errors and exit 1.

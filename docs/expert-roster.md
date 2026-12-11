@@ -9,18 +9,18 @@ There are **12 agents**: the 11 required roles plus **1 addition** (a front-end 
 
 | # | Agent (`name`) | Persona | One-line job | Owns (primary paths) |
 |---|---|---|---|---|
-| 1 | `orchestrator` | — | Runs the team: turns goals into a plan, assigns tasks to the right agent in the right order, tracks progress and decides when work is done. | `docs/plan/**`, task board, release notes |
-| 2 | `meta-agent-builder` | — | Builds and improves the agents themselves: writes and tunes `.claude/agents/*.md` (prompts, tools, models, personalities) and measures whether changes help. | `.claude/agents/**` (changed through git with human review, never through the console) |
-| 3 | `software-architect` | — | Owns the overall technical design (static front end + Functions), module boundaries, data contracts and architecture decision records (ADRs), and keeps the system simple. | `docs/architecture/**`, `src/**` structure, shared types |
-| 4 | `open-meteo-integration-expert` | — | Owns the Open-Meteo forecast and marine integration (request building, units, grid-cell checks, nulls, limits, attribution) and the beach-day scoring model. | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**` |
-| 5 | `mobile-pwa-expert` | — | Makes Beach Day install and behave like an app on iPhone and Android: manifest, icons, service worker, offline, install and update flows, device quirks. | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**` |
-| 6 | `security-expert` | — | Threat-models and reviews everything, especially the Agent Console: auth, secrets, token scope, path allow-list, prompt injection, CSP and rate limits. Has a veto on releases. | `docs/security/**`, `netlify/functions/_lib/allowlist.ts`, `_lib/auth.ts` (reviewer) |
-| 7 | `agent-console-engineer` | — | Builds the Agent Console end to end: the agent list, streaming chat and background change jobs on the Claude API, proposals and diffs, and Approve → GitHub commit → redeploy, all from Netlify Functions. | `console/**`, `src/console/**`, `netlify/functions/**` |
+| 1 | `orchestrator` | **Morgan** | Runs the team: turns goals into a plan, assigns tasks to the right agent in the right order, tracks progress and decides when work is done. | `docs/plan/**`, task board, release notes |
+| 2 | `meta-agent-builder` | **Kit** | Builds and improves the agents themselves: writes and tunes `.claude/agents/*.md` (prompts, tools, models, personalities) and measures whether changes help. | `.claude/agents/**` (changed through git with human review, never through the console) |
+| 3 | `software-architect` | **Ellis** | Owns the overall technical design (static front end + Functions), module boundaries, data contracts and architecture decision records (ADRs), and keeps the system simple. | `docs/architecture/**`, `src/**` structure, shared types |
+| 4 | `open-meteo-integration-expert` | **Isobel** | Owns the Open-Meteo forecast and marine integration (request building, units, grid-cell checks, nulls, limits, attribution) and the beach-day scoring model. | `src/api/**`, `src/score/**`, `public/data/beaches.json`, `tests/fixtures/**` |
+| 5 | `mobile-pwa-expert` | **Pip** | Makes Beach Day install and behave like an app on iPhone and Android: manifest, icons, service worker, offline, install and update flows, device quirks. | `public/manifest.webmanifest`, `public/sw.js`, `public/icons/**`, `src/pwa/**` |
+| 6 | `security-expert` | **Ward** | Threat-models and reviews everything, especially the Agent Console: auth, secrets, token scope, path allow-list, prompt injection, CSP and rate limits. Has a veto on releases. | `docs/security/**`, `netlify/functions/_lib/allowlist.ts`, `_lib/auth.ts` (reviewer) |
+| 7 | `agent-console-engineer` | **Otto** | Builds the Agent Console end to end: the agent list, streaming chat and background change jobs on the Claude API, proposals and diffs, and Approve → GitHub commit → redeploy, all from Netlify Functions. | `console/**`, `src/console/**`, `netlify/functions/**` |
 | 8 | `ui-designer-apple-liquid-glass` | **Sable** | Designs Beach Day's look in Apple's Liquid Glass style (translucent layered materials, colour, type, icons, motion), legible in bright sun and accessible, delivered as design tokens and component specs. | `docs/design/visual/**`, `src/ui/tokens.css`, icon/splash art |
 | 9 | `ux-designer-apple-hig` | **Wren** | Designs how Beach Day works, following Apple's Human Interface Guidelines: user flows, information architecture, navigation, states, plain-language and safety copy, and accessible interactions. | `docs/design/ux/**`, flows, wireframes, copy deck |
-| 10 | `qa-engineer` | — | Proves it works: test strategy, unit, contract, end-to-end and accessibility test suites, device test passes, release sign-off. | `tests/**`, test config, QA reports |
-| 11 | `netlify-engineer` | — | Owns the Netlify platform: `netlify.toml`, builds, deploy previews and production, environment variables and secrets, headers and CSP, Functions configuration and limits, Blobs, rate limits, monitoring and rollback. | `netlify.toml`, `public/_headers`, build scripts, `package.json` (via git) |
-| 12 | `frontend-engineer` *(added)* | — | Turns Sable's and Wren's designs into the fast, accessible forecast UI (beach picker, today card, multi-day strip, hourly chart, details) on top of the API and scoring modules. | `index.html`, `src/ui/**`, `src/main.ts` |
+| 10 | `qa-engineer` | **Tess** | Proves it works: test strategy, unit, contract, end-to-end and accessibility test suites, device test passes, release sign-off. | `tests/**`, test config, QA reports |
+| 11 | `netlify-engineer` | **Penny** | Owns the Netlify platform: `netlify.toml`, builds, deploy previews and production, environment variables and secrets, headers and CSP, Functions configuration and limits, Blobs, rate limits, monitoring and rollback. | `netlify.toml`, `public/_headers`, build scripts, `package.json` (via git) |
+| 12 | `frontend-engineer` *(added)* | **Remy** | Turns Sable's and Wren's designs into the fast, accessible forecast UI (beach picker, today card, multi-day strip, hourly chart, details) on top of the API and scoring modules. | `index.html`, `src/ui/**`, `src/main.ts` |
 
 ### 1.1 Why only one addition
 
@@ -41,7 +41,7 @@ There are **12 agents**: the 11 required roles plus **1 addition** (a front-end 
 
 | Activity | Lead | Support |
 |---|---|---|
-| Deciding which agent should take a user's request | `orchestrator` | — |
+| Deciding which agent should take a user's request | `orchestrator` | **Morgan** |
 | Keeping the agent roster healthy (prompts, models, personalities, retiring or adding agents) | `meta-agent-builder` | `orchestrator` |
 | Console features, Claude and GitHub plumbing, incidents | `agent-console-engineer` | `netlify-engineer` |
 | Reviewing risky proposals, rotating the token and password, budgets and abuse | `security-expert` | `netlify-engineer` |
