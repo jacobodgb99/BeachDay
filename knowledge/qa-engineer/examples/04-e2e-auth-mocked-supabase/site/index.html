@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beach Day</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Beach Day</h1>
+    <button id="account-button" type="button" aria-label="Account">Account</button>
+  </header>
+  <main>
+    <h2>Today</h2>
+    <p id="forecast">Great beach day: 86 out of 100</p>
+    <p><small>Weather data by Open-Meteo.com</small></p>
+    <p><a href="/agents">Agents</a></p>
+    <p id="page-status" role="status"></p>
+  </main>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <script src="/config.js"></script>
+  <script src="/vendor/supabase.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
