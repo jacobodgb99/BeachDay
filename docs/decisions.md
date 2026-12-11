@@ -9,6 +9,7 @@ Decisions made by the project lead. Each one overrides anything in docs 01–05 
 | D-003 | 2026-12-10 | **Approve commits straight to `main`.** No branch, pull request or Deploy Preview step. | Accepted |
 | D-004 | 2026-12-10 | Stay on the **Netlify Free plan** for now. | Accepted |
 | D-005 | 2026-12-10 | Use a **fine-grained personal access token** for GitHub, not a GitHub App. | Accepted |
+| D-006 | 2026-12-11 | **Bill Claude usage directly to Anthropic**, not through Netlify AI Gateway: our own `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` must be unset. | Accepted |
 
 ---
 
@@ -63,6 +64,20 @@ Operating rules that follow from D-004:
 - Stored as `GITHUB_TOKEN` in Netlify environment variables. Because of D-004 it isn't Function-scoped or write-only, so treat the Netlify account as part of the secret's perimeter (2FA on, single owner).
 - A GitHub App is not used for now; revisit if more people need access or rotation becomes painful.
 
+## D-006: Claude usage billed directly to Anthropic, not through Netlify AI Gateway
+
+Accepted from ADR-006 (`knowledge/software-architect/examples/02-decision-record/`).
+
+- **Why:** on credit-based plans Netlify sets `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` automatically "unless you want to provide your own API keys". Gateway usage is billed at "$1 USD of AI model usage equates to 180 credits". With D-004's 300-credit hard cap, about **$1.67** of Claude usage would pause every site, including the public beach app.
+- **Rule:**
+  - Set our own `ANTHROPIC_API_KEY` in Netlify environment variables ("Netlify does not override these keys").
+  - Never set `ANTHROPIC_BASE_URL`.
+  - Every Function that calls Claude checks at startup that `ANTHROPIC_BASE_URL` is unset and our key is present, and fails closed (HTTP 500) otherwise. Pattern and tests: `knowledge/netlify-engineer/examples/02-function-guards`.
+- **Spend control:** set a monthly spend limit in the Anthropic console. The console's own Claude token budget (doc 04) stays in force. Netlify credits are then spent only on deploys, Function compute, requests and bandwidth (D-004).
+- **Backup:** if the guard ever trips in production, turn off Netlify AI features for the team.
+- **Owners:** netlify-engineer (variable and guard in every Claude-calling Function) · security-expert (key scope, rotation, `dist/` scan) · agent-console-engineer (uses the guard).
+- **Revisit** only together with D-004, for example if the lead wants a single bill.
+
 ## Sources
 
 - Netlify, How credits work: <https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/how-credits-work/>
@@ -72,4 +87,6 @@ Operating rules that follow from D-004:
 - Netlify, Secrets Controller (Personal+): <https://docs.netlify.com/build/environment-variables/secrets-controller/>
 - Netlify, Functions API (`context.deploy.context`): <https://docs.netlify.com/build/functions/api/>
 - Netlify, ignore builds (exit code 0 stops the build): <https://docs.netlify.com/build/configure-builds/ignore-builds/>
+- Netlify, AI Gateway overview (auto-set provider keys; 180 credits per USD): <https://docs.netlify.com/build/ai-gateway/overview/>
+- Netlify, Functions environment variables: <https://docs.netlify.com/build/functions/environment-variables/>
 - GitHub, managing personal access tokens: <https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens>

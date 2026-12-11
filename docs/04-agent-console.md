@@ -62,7 +62,7 @@ Both reflect the definitions **of the deployed commit**, which is what we want: 
 
 ## 3. Calling Claude from Functions
 
-Use the official TypeScript SDK `@anthropic-ai/sdk` (`new Anthropic()` reads `ANTHROPIC_API_KEY`). The SDK sets the `anthropic-version` header (the docs' examples now use `2026-10-21`).
+Use the official TypeScript SDK `@anthropic-ai/sdk` (`new Anthropic()` reads `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` if set). Per **D-006**, we set our own key and never set `ANTHROPIC_BASE_URL`. Otherwise Netlify AI Gateway would bill usage in Netlify credits. Every Claude-calling Function asserts this at startup (`knowledge/netlify-engineer/examples/02-function-guards`). The SDK sets the `anthropic-version` header (the docs' examples now use `2026-10-21`).
 
 Model behaviour that matters here (from the models overview and docs):
 

@@ -1,6 +1,6 @@
 # ADR-006: Bill Claude usage directly to Anthropic, not through Netlify AI Gateway
 
-- **Status:** Proposed (example record written by the software architect; only the project lead can accept it into `docs/decisions.md`)
+- **Status:** Accepted by the project lead on 2026-12-11 as **D-006** in `docs/decisions.md`
 - **Date:** 2026-12-11
 - **Deciders:** project lead (accepts), software architect (drafts), netlify-engineer and security-expert (review)
 - **Related:** D-001 (static + Functions), D-004 (Netlify Free plan, 300 credits, hard cap)
@@ -17,7 +17,7 @@ So with no key of our own, about **$1.67** of Claude usage would use up the mont
 | B. Our own `ANTHROPIC_API_KEY`; `ANTHROPIC_BASE_URL` unset and asserted unset | Anthropic console, with its own spend limit | none from Claude usage | small |
 | C. Disable Netlify AI features for the team and use our own key | Anthropic console | none | small, but a team-wide setting |
 
-## Decision (proposed)
+## Decision
 **B, with C as a backup.** Set our own `ANTHROPIC_API_KEY` in Netlify environment variables (Netlify docs: "Netlify does not override these keys" when we set our own). Every Claude-calling Function asserts at startup that `ANTHROPIC_BASE_URL` is unset and fails closed if it's set. Set a monthly spend limit in the Anthropic console.
 
 ## Consequences
@@ -35,4 +35,4 @@ So with no key of our own, about **$1.67** of Claude usage would use up the mont
 ## Review checklist
 - [ ] netlify-engineer: the guard is in every Claude-calling Function; the variable is set in the Netlify UI
 - [ ] security-expert: key scope and rotation; no key in `dist/` (scan)
-- [ ] project lead: accept, amend or reject; if accepted, copy into `docs/decisions.md` as D-006
+- [x] project lead: accepted 2026-12-11, recorded as D-006

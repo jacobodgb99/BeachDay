@@ -51,6 +51,7 @@ The 32 skills, and which agents share each one, are listed in `docs/expert-roste
   - No environment-variable scopes and no secret scanning, so we run our own `dist/` secret scan.
   - Batch changes. Docs, agent and test-only commits don't deploy (`[build] ignore`).
 - **D-005:** A fine-grained personal access token, limited to this repo, with Contents read/write, no Workflows, and a 90-day expiry.
+- **D-006:** Claude usage is billed directly to Anthropic, not through Netlify AI Gateway (which would bill 180 credits per USD against D-004's cap). Set our own `ANTHROPIC_API_KEY`, never set `ANTHROPIC_BASE_URL`, and every Claude-calling Function fails closed if it is set.
 
 ## Rules for every agent
 

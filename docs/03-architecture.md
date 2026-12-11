@@ -152,7 +152,8 @@ Scopes and the "secret" flag need Pro / Personal plans. On Free ([D-004](decisio
 
 | Name | Scope | Secret | Purpose |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | Functions | ✅ | Claude API |
+| `ANTHROPIC_API_KEY` | Functions | ✅ | Claude API. Our own key, so Netlify AI Gateway stays off (D-006) |
+| `ANTHROPIC_BASE_URL` | — | — | **Must not be set** (D-006). Claude-calling Functions fail closed if it is |
 | `GITHUB_TOKEN` | Functions | ✅ | Fine-grained PAT, this repo only, Contents R/W (doc 04) |
 | `GITHUB_REPO` | Functions | — | `jacobodgb99/BeachDay` |
 | `GITHUB_BRANCH` | Functions | — | `main` |
