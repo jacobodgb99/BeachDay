@@ -1,12 +1,12 @@
 // Static server for this example (stands in for `vite preview` of dist/).
-// BROKEN=1 injects the two classic 3.3.8 mistakes (paste blocked, autocomplete="off") so the suite must fail.
+// BROKEN injects classic 3.3.8 mistakes (paste blocked, autocomplete="off") so the suite must fail (see below).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const here = import.meta.dirname;
 const port = Number(process.env.PORT ?? 4175);
-const broken = process.env.BROKEN === "1";
+const broken = ["1", "paste", "autocomplete"].includes(process.env.BROKEN ?? "");
 const copyDeck = join(here, "..", "..", "..", "ux-designer-apple-hig", "examples", "02-copy-deck-lint", "copy.auth.en.json");
 const routes = {
   "/": ["site/index.html", "text/html"],
@@ -21,11 +21,12 @@ const routes = {
   "/vendor/supabase.js": ["node_modules/.vendor/supabase.js", "text/javascript"],
   "/copy.auth.en.json": [copyDeck, "application/json"], // the real deck, so tests assert the real copy
 };
-const sabotage = `
-document.addEventListener("paste", (e) => e.preventDefault(), true);
-new MutationObserver(() => document.querySelectorAll("input").forEach((i) => i.setAttribute("autocomplete", "off")))
-  .observe(document, { subtree: true, childList: true });
-`;
+// BROKEN=paste blocks paste; BROKEN=autocomplete sets autocomplete="off"; BROKEN=1 does both.
+const sabotage =
+  (["1", "paste"].includes(process.env.BROKEN ?? "") ? `document.addEventListener("paste", (e) => e.preventDefault(), true);\n` : "") +
+  (["1", "autocomplete"].includes(process.env.BROKEN ?? "")
+    ? `new MutationObserver(() => document.querySelectorAll("input").forEach((i) => i.setAttribute("autocomplete", "off"))).observe(document, { subtree: true, childList: true });\n`
+    : "");
 createServer(async (req, res) => {
   const hit = routes[new URL(req.url, "http://x").pathname];
   if (!hit) return void res.writeHead(404).end("not found");

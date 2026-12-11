@@ -1,0 +1,43 @@
+# Beach Day public/_headers (template). Docs: https://docs.netlify.com/manage/routing/headers/
+# __SUPABASE_ORIGIN__ is replaced at build time by scripts/build-headers.mjs from VITE_SUPABASE_URL
+# (https://<project-ref>.supabase.co). The build fails if it is missing or malformed. Headers live HERE
+# only: no [[headers]] in netlify.toml, so there is one source of truth.
+#
+# Every block repeats the full security set, because Netlify's docs don't say how overlapping blocks
+# combine. Whatever it does (first match, last match, override, or collapse duplicates) the CSP,
+# nosniff and Permissions-Policy still arrive. Keep /auth/* AFTER /*. The build lints all of this.
+# Function responses (/api/*) are NOT touched by this file: the Functions set no-store themselves.
+
+/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com __SUPABASE_ORIGIN__; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+
+/assets/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com __SUPABASE_ORIGIN__; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+  Cache-Control: public, max-age=31536000, immutable
+
+/sw.js
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com __SUPABASE_ORIGIN__; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com __SUPABASE_ORIGIN__; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+  Cache-Control: no-cache
+
+/auth/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.open-meteo.com https://marine-api.open-meteo.com https://geocoding-api.open-meteo.com __SUPABASE_ORIGIN__; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(self), camera=(), microphone=()
+  Cache-Control: no-store
