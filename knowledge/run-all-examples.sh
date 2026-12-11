@@ -2,7 +2,7 @@
 # Re-runs every runnable example in knowledge/ and prints one PASS/FAIL line per check.
 # Needs Node 22+, plus these dev packages resolvable from knowledge/node_modules: @playwright/test,
 # @axe-core/playwright, vitest, typescript, yaml, @anthropic-ai/sdk, @netlify/blobs, @netlify/functions,
-# @types/node. It also needs a Chromium for Playwright. No real network calls are made
+# @types/node, @electric-sql/pglite, jose, @supabase/supabase-js. It also needs a Chromium for Playwright. No real network calls are made
 # (the Open-Meteo example's --live mode is not run here).
 # "expect-fail" checks prove a guard bites: they pass when the command exits non-zero.
 set -u
@@ -55,6 +55,13 @@ run "meta 01 validator (sample)"              ok   meta-agent-builder/examples/0
 run "meta 01 validator (this repo's agents)"  ok   meta-agent-builder/examples/01-agent-and-skill-validator node validate-agents.mjs
 run "meta 02 eval: good answers"              ok   meta-agent-builder/examples/02-agent-eval node grade.mjs eval-open-meteo-expert.json responses-good.json
 run "meta 02 eval: drifted answers must fail" fail meta-agent-builder/examples/02-agent-eval node grade.mjs eval-open-meteo-expert.json responses-drifted.json
+run "supabase-auth 01 profiles + RLS (PGlite)"   ok   supabase-auth-engineer/examples/01-profiles-rls-pglite node --test rls.test.ts
+run "supabase-auth 01 broken policy must fail"  fail supabase-auth-engineer/examples/01-profiles-rls-pglite env EXTRA_SQL=broken-policy.sql node --test rls.test.ts
+run "supabase-auth 02 function guard (jose)"    ok   supabase-auth-engineer/examples/02-function-guard-jwt node --test guard.test.ts
+run "supabase-auth 03 redirect checks"          ok   supabase-auth-engineer/examples/03-redirect-allowlist node --test redirects.test.ts
+run "supabase-auth 03 good allow-list"          ok   supabase-auth-engineer/examples/03-redirect-allowlist node lint-allowlist.ts allowlist.good.txt
+run "supabase-auth 03 bad allow-list must fail" fail supabase-auth-engineer/examples/03-redirect-allowlist node lint-allowlist.ts allowlist.bad.txt
+run "supabase-auth tsc (guard, redirects, rls)" ok   . npx tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --types node supabase-auth-engineer/examples/02-function-guard-jwt/guard.ts supabase-auth-engineer/examples/02-function-guard-jwt/guard.test.ts supabase-auth-engineer/examples/03-redirect-allowlist/redirects.ts supabase-auth-engineer/examples/03-redirect-allowlist/redirects.test.ts supabase-auth-engineer/examples/03-redirect-allowlist/lint-allowlist.ts supabase-auth-engineer/examples/01-profiles-rls-pglite/rls.test.ts
 
 find . -name test-results -type d -prune -exec rm -rf {} + 2>/dev/null
 echo "----"; echo "$pass passed, $fail failed"

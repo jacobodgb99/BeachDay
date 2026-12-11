@@ -34,6 +34,8 @@ const mint = (o: Mint = {}) =>
     .setProtectedHeader({ alg: 'ES256', kid: o.kid ?? 'signing-key-1', typ: 'JWT' })
     .setIssuer(o.iss ?? ISS).setAudience(o.aud ?? 'authenticated').setSubject(o.sub ?? LEAD)
     .setIssuedAt().setExpirationTime(o.exp ?? '1h').sign(o.key ?? good.key);
+/** The key set in the shape supabase-js expects (its JWK type requires `kty` and `key_ops`, as in Supabase's own JWKS). */
+const supabaseJwks = () => ({ keys: [{ ...good.jwk, kty: good.jwk.kty as string, key_ops: ['verify'] }] });
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
 /** A tiny stand-in for PostgREST + RLS + the Auth server. Records every request it receives. */
@@ -222,7 +224,7 @@ test('FACT: getClaims() verifies signature and exp but accepts a wrong iss and a
   const m = mockSupabase();
   const sb = createClient(URL_, PUBLISHABLE, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: m.fn } });
   const t = await mint({ iss: 'https://evil.example/auth/v1', aud: 'some-other-app' });
-  const { data, error } = await sb.auth.getClaims(t, { jwks: { keys: [good.jwk] } });
+  const { data, error } = await sb.auth.getClaims(t, { jwks: supabaseJwks() });
   assert.equal(error, null);
   assert.equal(data?.claims.iss, 'https://evil.example/auth/v1');
   assert.equal(m.calls.length, 0); // verified locally, no network
@@ -232,7 +234,7 @@ test('FACT: getClaims() sends an HS256 token to the Auth server (GET /auth/v1/us
   const sb = createClient(URL_, PUBLISHABLE, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: m.fn } });
   const t = await new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256' }).setSubject(LEAD).setExpirationTime('1h')
     .sign(new TextEncoder().encode('y'.repeat(40)));
-  const { data, error } = await sb.auth.getClaims(t, { jwks: { keys: [good.jwk] } });
+  const { data, error } = await sb.auth.getClaims(t, { jwks: supabaseJwks() });
   assert.equal(data, null);
   assert.ok(error);
   assert.deepEqual(m.calls.map((c) => new globalThis.URL(c.url).pathname), ['/auth/v1/user']);
