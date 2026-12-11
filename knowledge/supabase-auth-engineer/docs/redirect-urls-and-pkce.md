@@ -59,6 +59,6 @@ The passwords page describes a server-side "token exchange endpoint" (`/auth/con
 ## Beach Day checklist
 1. `flowType: 'pkce'`, `detectSessionInUrl: true`, `persistSession: true`, `autoRefreshToken: true` set explicitly in `src/auth/**`.
 2. Redirect URLs: production callbacks only; Site URL = production origin.
-3. `redirectTo` values come from constants, never from user input. A `next` value (where to go after sign-in) stays in the app and is checked with `safeNext` (`examples/03-redirect-allowlist`).
+3. OWASP: "Compare the parsed scheme, canonical host, and effective port against an explicit allowlist; constrain the path when only specific endpoints are permitted. Reject userinfo and ambiguous input ... Do not use raw prefix or suffix matching". `redirectTo` values come from constants, never from user input. A `next` value (where to go after sign-in) stays in the app and is checked with `safeNext` (`examples/03-redirect-allowlist`).
 4. The callback page removes `code`, `error` and `error_description` from the address bar after use (`history.replaceState`) so they do not land in history or screenshots.
 5. A service worker must never cache or answer the callback URL with `?code=` (Pip's note).

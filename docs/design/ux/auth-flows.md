@@ -158,7 +158,7 @@ Focus order: heading, Back to the forecast.
 - It scales only with its aspect ratio kept. The visible button follows Google's spacing; the **tap target is padded to 44 px** with transparent space if the visible button is smaller.
 - Same width as the Sign in button, so it reads as an equal option.
 - The G is decorative (`aria-hidden`); the accessible name is the visible label. Font: Google specifies "Google Sans Medium" at 14/20. That is smaller than our 17 px body text and must still respect text zoom to 200 % (WCAG 1.4.4). Sable decides the fallback and whether Google's font may be loaded: open question 5.
-- The flow uses the full-page redirect of `signInWithOAuth`, so the Google "Sign in with Google" JavaScript button (which loads a script from Google) is not used and the strict CSP is untouched. The button is therefore custom, built from Google's official assets.
+- Google recommends its Identity Services SDKs to render the button, and also allows a custom button that follows these guidelines. The flow here is the full-page redirect of `signInWithOAuth`, so the SDK's script is not needed and, as far as I can tell, the strict CSP stays untouched (Penny confirms). The button is custom, built from Google's official assets.
 
 | State | Trigger | Shows | Announce | Next |
 |---|---|---|---|---|
@@ -233,6 +233,7 @@ The signed-in view of the Account sheet:
 Supabase `signOut`: "the default `scope` is `'global'`", which ends every session on every device. `local` ends this device. `others` ends the rest ([reference](https://supabase.com/docs/reference/javascript/auth-signout)). So **Sign out** should use `local` and **Sign out everywhere** `global`; the mapping is Ellis's to confirm. The reference also says: "There is no way to revoke a user's access token jwt until it expires." Neither the buttons nor the copy say access ends the instant they are tapped. No confirmation dialog: signing out loses nothing and signing in again takes seconds (HIG: alerts only for what people can't undo).
 
 Focus order: Close, Open the Agents page, Sign out, Sign out everywhere.
+Keys: `auth.account.title` (heading), `auth.account.button` (the toolbar button's name), `auth.account.signedInAs`, `auth.account.openAgents`, `auth.action.signOut`, `auth.action.signOutEverywhere`, `auth.hint.signOutEverywhere`, `auth.status.signingOut`, `auth.status.signedOut`, `auth.close`.
 
 ### 4.7 Session expired
 
@@ -374,7 +375,7 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 
 - **AC-A1** Given a signed-out person on Today, when the app starts, then no auth alert, sheet or banner appears and the forecast loads.
 - **AC-A2** Given the Account sheet in any view, then the password field accepts paste, has the right `autocomplete`, and no field has `autocomplete="off"` (axe plus a Playwright paste test).
-- **AC-A3** Given an email that has an account and one that does not, when each is used in sign-up and in reset, then the screen, the text and the HTTP-visible behaviour in the UI are identical.
+- **AC-A3** Given an email that has an account and one that does not, when each is used in sign-up and in reset, then the screens, the texts and the focus behaviour are identical.
 - **AC-A4** Given wrong credentials, then the alert is `auth.error.signInFailed` and never says which part was wrong.
 - **AC-A5** Given a sheet open on any auth view, then Tab stays inside it, Esc closes it, and focus returns to the Account button.
 - **AC-A6** Given a submit with an invalid email, then focus is on the email field, `aria-invalid` is true, and `aria-describedby` points at the error text.
@@ -390,7 +391,7 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 
 1. **Minimum password length** (`{min}`): 8 (Supabase's floor), or longer? OWASP: "shorter than 15 characters are considered to be weak" without MFA.
 2. **Terms and privacy.** We collect an email address. Do we need a privacy link on Create account, and who writes it? Not designed.
-3. **Delete my account.** Apple's HIG: "If you help people create an account within your app or game, you must also help them delete it, not just deactivate it." That binds native apps, but it is the right behaviour too. Not designed; it would add a button in the Account sheet and a server action that needs a secret key, which D-007 forbids. So deletion would be a request to the lead for now.
+3. **Delete my account.** Apple's HIG: "If you help people create an account within your app or game, you must also help them delete it, not just deactivate it." That binds native apps, but it is the right behaviour too. Not designed; it would add a button in the Account sheet and a server action that needs a secret key, which the plan forbids (the secret key is never used). So deletion would be a request to the lead for now.
 4. **What does a regular user get?** Today only an account. If that stays so, "Create account" invites people to make an account that does nothing. Consider hiding Create account in the public app until there is a reason to have one, and leaving sign-in for the lead.
 5. **Google button font** (Google Sans Medium, 14 px) against our text-zoom rule. Sable and Remy.
 6. **Sign out wording**: "Sign out everywhere" may surprise people if it ends sessions on their other devices. The hint line says so. Ellis confirms the scopes.
