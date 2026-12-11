@@ -1,0 +1,21 @@
+{
+  "goal": "Add Hollywood Beach and an hourly wave chart to the Today screen",
+  "decisions": ["D-001", "D-002", "D-004"],
+  "tasks": [
+    { "id": "T1", "owner": "open-meteo-integration-expert", "title": "Add Hollywood Beach; check its marine grid cell distance; record fixtures",
+      "writes": ["public/data/beaches.json", "tests/fixtures/hollywood-forecast.json", "tests/fixtures/hollywood-marine.json"],
+      "deps": [], "done": ["unit tests pass", "marine cell distance noted (<10 km or marineMissing path)"] },
+    { "id": "T2", "owner": "ux-designer-apple-hig", "title": "Spec the wave chart: states, summary sentence, table, copy keys",
+      "writes": ["docs/design/ux/wave-chart.md"], "deps": [], "done": ["state table", "copy lint passes"] },
+    { "id": "T3", "owner": "ui-designer-apple-liquid-glass", "title": "Chart tokens and visual spec (light/dark/contrast)",
+      "writes": ["docs/design/visual/wave-chart.md", "src/ui/tokens.css"], "deps": [], "done": ["contrast check passes in 4 modes"] },
+    { "id": "T4", "owner": "frontend-engineer", "title": "Build the chart (SVG role=img + table) from T2/T3",
+      "writes": ["src/ui/wave-chart.ts", "src/ui/today.ts"], "deps": ["T1", "T2", "T3"], "done": ["axe clean light+dark", "no HTML sinks"] },
+    { "id": "T5", "owner": "qa-engineer", "title": "E2E: Hollywood loads from fixtures; chart a11y; marine-missing state",
+      "writes": ["tests/e2e/wave-chart.spec.ts"], "deps": ["T1", "T4"], "done": ["passes on android + iphone projects"] },
+    { "id": "T6", "owner": "security-expert", "title": "Review: new URL in beaches.json is https and allow-listed; no new sinks",
+      "writes": [], "deps": ["T4"], "done": ["review note: go/no-go"] },
+    { "id": "T7", "owner": "netlify-engineer", "title": "Confirm one batched production deploy (15 credits) and smoke check",
+      "writes": [], "deps": ["T5", "T6"], "done": ["deploy batched with other changes", "/version.json matches"] }
+  ]
+}

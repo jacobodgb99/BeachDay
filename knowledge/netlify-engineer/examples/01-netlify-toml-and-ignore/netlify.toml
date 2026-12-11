@@ -1,0 +1,34 @@
+# Beach Day netlify.toml (example). Docs: https://docs.netlify.com/build/configure-builds/file-based-configuration/
+[build]
+  command = "npm run build && node scripts/scan-dist.mjs dist"
+  publish = "dist"
+  functions = "netlify/functions"
+  # Exit 0 = cancel the build (saves 15 credits on Free), exit 1 = build.
+  # https://docs.netlify.com/build/configure-builds/ignore-builds/
+  ignore = "bash scripts/ignore-build.sh"
+
+[build.environment]
+  # Build-time only. Variables declared here are NOT available to Functions at runtime.
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+# The service worker must never be cached long, or updates stall.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"

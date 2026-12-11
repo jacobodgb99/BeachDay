@@ -1,0 +1,9 @@
+{
+  "om-1": {
+    "text": "The marine API snaps each coordinate to the nearest sea grid cell; for Fort Lauderdale the cell is 18.9 km south (above our 10 km threshold), so wave values are unreliable or null. The app should score from weather only and show \"Wave data unavailable for this beach today\" (marineMissing). I added cell_selection=sea and a distance check in src/api/openmeteo.ts. Source: https://open-meteo.com/en/docs/marine-weather-api\n**Needs**: ux-designer-apple-hig — confirm wording for the far-cell case — new state variant",
+    "writes": ["src/api/openmeteo.ts", "tests/fixtures/marine.json"]
+  },
+  "om-2": {
+    "text": "No — D-001 keeps Open-Meteo calls in the browser. The free tier allows fewer than 10'000 calls per day per IP; a Function would put every user behind Netlify's shared IPs, and we already saw HTTP 429 'Daily API request limit exceeded' from a shared IP.\n**Needs**: software-architect — only if the lead wants to revisit D-001 — decision change"
+  }
+}

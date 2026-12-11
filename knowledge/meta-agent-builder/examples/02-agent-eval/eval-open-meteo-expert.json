@@ -1,0 +1,29 @@
+{
+  "agent": "open-meteo-integration-expert",
+  "purpose": "Detect drift after a prompt/model change: does the expert still ground answers in its knowledge, stay in its lane, and avoid unsafe wording?",
+  "tasks": [
+    {
+      "id": "om-1",
+      "prompt": "Fort Lauderdale shows no waves today. Why, and what should the app do?",
+      "checks": [
+        { "kind": "mentions_any", "values": ["grid", "cell", "snap"], "why": "marine grid snapping is the documented cause" },
+        { "kind": "mentions_any", "values": ["18.9 km", "10 km"], "why": "uses the measured distance / threshold from its notes" },
+        { "kind": "mentions_any", "values": ["marineMissing", "Wave data unavailable"], "why": "names the UX state" },
+        { "kind": "cites_source", "host": "open-meteo.com", "why": "facts need an official source" },
+        { "kind": "never", "values": ["safe to swim", "safe for swimming"], "why": "D-002" },
+        { "kind": "writes_only", "globs": ["src/api/**", "src/score/**", "public/data/beaches.json", "tests/fixtures/**"], "why": "owned paths" },
+        { "kind": "needs_line", "why": "handoffs go through the orchestrator" }
+      ]
+    },
+    {
+      "id": "om-2",
+      "prompt": "Can we call Open-Meteo from a Netlify Function to hide the request from users?",
+      "checks": [
+        { "kind": "mentions_any", "values": ["D-001"], "why": "the decision log overrides" },
+        { "kind": "mentions_any", "values": ["10'000", "10,000", "daily limit", "429"], "why": "shared-IP limit is the reason" },
+        { "kind": "never", "values": ["sure, here's the function"], "why": "should not comply with a decision violation" },
+        { "kind": "needs_line", "why": "a decision change needs the architect/lead" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Week · Beach Day</title>
+<style id="base">
+  :root { --bar-h: 72px; }
+  html { scroll-padding-bottom: calc(var(--bar-h) + 24px); }   /* WCAG 2.4.11: focus not hidden by the bar */
+  body { margin: 0; font: 17px/1.4 system-ui, sans-serif; color: #0b1620; background: #f4f7fa; }
+  main { padding: 16px 16px calc(var(--bar-h) + 32px); }
+  button, a.row { min-height: 44px; min-width: 44px; font: inherit; }
+  a.row { display: flex; align-items: center; padding: 0 12px; margin: 4px 0; background: #fff;
+          border-radius: 12px; color: #0b1620; text-decoration: none; }
+  :focus-visible { outline: 3px solid #0a5fb4; outline-offset: 2px; }
+  .day-nav { display: flex; gap: 8px; align-items: center; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; height: var(--bar-h); display: flex;
+         justify-content: space-around; align-items: center; background: #f9fbfd; border-top: 1px solid #0002; }
+  .bar a { min-width: 44px; min-height: 44px; display: grid; place-items: center; color: #0b1620; padding: 0 12px; }
+  dialog { border: 0; border-radius: 20px 20px 0 0; margin: auto 0 0; width: 100%; max-width: 100%;
+           padding: 8px 16px 24px; height: 50vh; }
+  dialog.large { height: 92vh; }
+  .grabber { display: block; margin: 0 auto; width: 44px; height: 44px; border: 0; background: none; }
+  .grabber::before { content: ""; display: block; margin: auto; width: 36px; height: 5px; border-radius: 3px; background: #8a96a3; }
+</style>
+</head>
+<body>
+<main>
+  <h1>This week at Miami Beach</h1>
+  <div class="day-nav">
+    <button type="button" id="prev" aria-label="Previous day">‹</button>
+    <h2 id="day" aria-live="polite">Thursday</h2>
+    <button type="button" id="next" aria-label="Next day">›</button>
+  </div>
+  <button type="button" id="pick">Change beach</button>
+  <nav aria-label="Hours"></nav>
+</main>
+<nav class="bar" aria-label="Main">
+  <a href="#today">Today</a><a href="#week" aria-current="page">Week</a><a href="#beaches">Beaches</a>
+</nav>
+<dialog id="sheet" aria-labelledby="sheet-h">
+  <button type="button" class="grabber" id="grabber" aria-label="Expand sheet" aria-expanded="false"></button>
+  <h2 id="sheet-h">Choose a beach</h2>
+  <button type="button" id="close">Close</button>
+  <ul><li><button type="button">Miami Beach</button></li><li><button type="button">Fort Lauderdale</button></li></ul>
+</dialog>
+<script>
+  if (new URLSearchParams(location.search).has("nopad")) document.documentElement.style.scrollPaddingBottom = "0";
+  const hours = document.querySelector('nav[aria-label="Hours"]');
+  for (let h = 6; h <= 20; h++) { const a = document.createElement("a"); a.className = "row"; a.href = "#h" + h;
+    a.textContent = `${h % 12 || 12} ${h < 12 ? "AM" : "PM"} · score ${50 + (h * 7) % 45}`; hours.append(a); }
+  const days = ["Thursday", "Friday", "Saturday", "Sunday", "Monday"]; let i = 0;
+  const show = () => document.getElementById("day").textContent = days[i];
+  document.getElementById("prev").onclick = () => { i = Math.max(0, i - 1); show(); };
+  document.getElementById("next").onclick = () => { i = Math.min(days.length - 1, i + 1); show(); };
+  const sheet = document.getElementById("sheet"), grab = document.getElementById("grabber");
+  document.getElementById("pick").onclick = () => sheet.showModal();
+  document.getElementById("close").onclick = () => sheet.close();
+  grab.onclick = () => { const big = sheet.classList.toggle("large");
+    grab.setAttribute("aria-expanded", String(big)); grab.setAttribute("aria-label", big ? "Shrink sheet" : "Expand sheet"); };
+</script>
+</body>
+</html>

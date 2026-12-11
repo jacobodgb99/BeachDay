@@ -130,7 +130,7 @@ export const config: Config = {
 };
 ```
 
-The browser reads it with `fetch()` + `response.body.getReader()` (POST with a JSON body; `EventSource` only does GET). Chat history lives in the browser (`sessionStorage`) and is sent each turn, capped (e.g. the last 30 messages / 100 KB). Chat **has no write tools**: to change code, the agent tells the user to "start a change job" (or the UI offers a button).
+The browser reads it with `fetch()` + `response.body.getReader()` (POST with a JSON body; `EventSource` only does GET). Chat history lives **on the server** (Blobs, `conversations/{id}`, tied to the session). The browser sends only `{conversationId, text}`, and the Function rebuilds the message list from the stored transcript, capped (e.g. the last 30 messages / 100 KB). OWASP: "Conversation history received from the client is untrusted input" (<https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html>). Working code: `knowledge/agent-console-engineer/examples/01-sse-chat-relay`. Chat **has no write tools**: to change code, the agent tells the user to "start a change job" (or the UI offers a button).
 
 ### 3.2 Change jobs (tool loop, background function, ≤ 15 min)
 

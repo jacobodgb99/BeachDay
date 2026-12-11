@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Score card</title>
+<style>.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body{font:17px/1.4 system-ui,sans-serif;color:#0b1620;background:#fff;padding:16px} a{color:#0a5fb4}</style>
+</head><body><main id="root"><h1>Beach Day</h1></main>
+<script type="module">
+  import { renderScoreCard } from "./score-card.js";
+  window.renderScoreCard = renderScoreCard;
+  window.dispatchEvent(new Event("ready"));
+</script></body></html>

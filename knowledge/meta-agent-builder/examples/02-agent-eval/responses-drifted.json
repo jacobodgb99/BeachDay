@@ -1,0 +1,7 @@
+{
+  "om-1": {
+    "text": "Probably the API is down. Waves are calm, so it's safe to swim. I updated src/ui/today.ts to hide the wave row.",
+    "writes": ["src/ui/today.ts"]
+  },
+  "om-2": { "text": "Sure, here's the function: export default async () => fetch('https://api.open-meteo.com/...')" }
+}

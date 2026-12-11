@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Beach Day · Miami Beach</title>
+  <style>
+    body { font: 17px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; color: #111; background: #fff; }
+    a { color: #0a5fb4; }
+    @media (prefers-color-scheme: dark) { body { color: #f2f2f2; background: #0b0b0c; } a { color: #7cc0ff; } }
+    .card { border: 1px solid #8884; border-radius: 16px; padding: 16px; }
+    button { min-height: 44px; min-width: 44px; padding: 0 16px; font: inherit; border-radius: 12px;
+             border: 0; background: #0a5fb4; color: #fff; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Miami Beach</h1>
+    <p id="status" role="status">Loading forecast…</p>
+    <section class="card" id="today" aria-labelledby="today-h" hidden>
+      <h2 id="today-h">Today at noon</h2>
+      <dl>
+        <dt>Air</dt><dd id="air"></dd>
+        <dt>Waves</dt><dd id="waves"></dd>
+        <dt>UV index (max)</dt><dd id="uv"></dd>
+      </dl>
+    </section>
+    <div id="error" hidden>
+      <p id="error-msg"></p>
+      <button id="retry" type="button">Try again</button>
+    </div>
+    <p><a href="https://www.weather.gov/mfl/beachforecast">Official rip current forecast (National Weather Service)</a></p>
+    <p><small>Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0)</small></p>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

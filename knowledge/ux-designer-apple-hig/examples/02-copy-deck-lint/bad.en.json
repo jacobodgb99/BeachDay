@@ -1,0 +1,7 @@
+{
+  "_meta": { "note": "Deliberately bad deck: lint-copy.mjs must reject every entry." },
+  "verdict.great": { "text": "Safe To Swim!", "max": 12 },
+  "link.rip": { "text": "Rip current info", "max": 60 },
+  "status.updated": { "text": "Updated {ago} — no rip currents expected today, guaranteed", "max": 28 },
+  "attribution": { "text": "Weather data by Open-Meteo.com", "max": 40 }
+}

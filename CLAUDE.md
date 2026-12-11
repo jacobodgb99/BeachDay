@@ -2,7 +2,7 @@
 
 Beach Day is an installable PWA on Netlify. You pick a South Florida beach and see whether today and the next few days are good beach days, scored from the free Open-Meteo forecast and marine APIs. It also has an **Agent Console** (`/console/`). The console lists the agents below and lets the project lead chat with them. Agents can propose code changes, and a change is committed to GitHub (and redeployed by Netlify) only after the lead clicks **Approve**.
 
-Read first: [`docs/README.md`](docs/README.md) (index) · [`docs/decisions.md`](docs/decisions.md) (overrides everything else) · [`docs/expert-roster.md`](docs/expert-roster.md) (team, ownership, skills).
+Read first: [`docs/README.md`](docs/README.md) (index) · [`docs/decisions.md`](docs/decisions.md) (overrides everything else) · [`docs/expert-roster.md`](docs/expert-roster.md) (team, ownership, skills) · [`knowledge/README.md`](knowledge/README.md) (each agent's sourced notes and runnable examples).
 
 ## The team
 
@@ -55,6 +55,7 @@ The 32 skills, and which agents share each one, are listed in `docs/expert-roste
 ## Rules for every agent
 
 - Read and follow `docs/` (01–05, the roster and the decision log). Cite official sources for factual claims.
+- Before answering, read every file in `knowledge/<your-agent-name>/` (docs and examples) and prefer it over memory. Re-run `bash knowledge/run-all-examples.sh` after changing an example.
 - Stay inside your owned paths. Ask the owner, through the orchestrator, before touching another agent's area.
 - Follow the Definition of Done in [`docs/05-testing-and-accessibility.md`](docs/05-testing-and-accessibility.md) §3: tests, axe-clean UI, updated docs, security review where needed.
 - Git hygiene:

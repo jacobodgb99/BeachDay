@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Glass tab bar · Beach Day</title>
+  <link rel="stylesheet" href="../01-tokens-contrast-check/tokens.css">
+  <link rel="stylesheet" href="component.css">
+</head>
+<body>
+  <main>
+    <div class="hero" role="img" aria-label="Illustration: sea and sand"></div>
+    <section class="card" aria-labelledby="today">
+      <h1 id="today" class="label">Today · Great beach day</h1>
+      <p class="score" aria-hidden="true">86</p>
+      <p class="meta">Score 86 of 100 · best 10 AM–2 PM</p>
+    </section>
+    <p style="height:900px">Scroll content…</p>
+  </main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#today" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>Today</a>
+    <a href="#week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Week</a>
+    <a href="#beaches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c3-3 6 3 9 0s6 3 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Beaches</a>
+  </nav>
+</body>
+</html>

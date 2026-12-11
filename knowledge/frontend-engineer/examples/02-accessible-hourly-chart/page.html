@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hourly chart</title>
+<style>body{font:17px/1.4 system-ui,sans-serif;color:#0b1620;background:#fff;padding:16px} a{color:#0a5fb4}
+table{border-collapse:collapse} th,td{padding:4px 8px;text-align:left}</style>
+</head><body><main id="root"><h1>Saturday at Miami Beach</h1></main>
+<script type="module">
+  import { renderHourlyChart } from "./chart.js";
+  const hours = [41, 55, 70, 82, 88, 86, 79, 66, 52, 41].map((score, i) =>
+    ({ time: new Date(Date.UTC(2026, 11, 12, 13 + i)).toISOString(), score }));
+  document.getElementById("root").append(renderHourlyChart({ day: "Saturday", hours }));
+</script></body></html>
