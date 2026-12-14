@@ -161,6 +161,8 @@ Route table (doc 04 owns the route details; Otto writes them in T7):
 ## 7. Browser client, redirects and email links
 
 - **PKCE is not the default.** The installed `@supabase/auth-js` 2.120.0 has `flowType: 'implicit'` in `DEFAULT_OPTIONS`, and Supabase's Google guide says `createClient` from supabase-js "defaults to the implicit flow and stores the session in `localStorage`". So `src/auth/` sets `flowType: 'pkce'` explicitly. A PKCE code "has a validity of 5 minutes and can only be exchanged for an access token once", and "the code exchange must be initiated on the same browser and device where the flow was started".
+- **Loading the client:** `src/auth/` is loaded only by a dynamic `import()` when someone opens sign-in, the Account sheet or the console, and the service worker **never precaches** it. Penny measured (rolldown, minified, gzip): `@supabase/auth-js` alone ≈ 23 kB, full `@supabase/supabase-js` ≈ 56 kB, against the forecast app's 60 kB budget (`knowledge/netlify-engineer/examples/04-headers-and-csp`). Auth-only is the cheaper pick, since Functions read the profile with a plain `fetch` (§4) and the browser needs no Data API client. The supabase-auth-engineer chooses; both passed the CSP test.
+- **Forms are handled in JavaScript:** each sign-in, sign-up, code and new-password form calls `preventDefault()` and the Supabase method; none posts to a URL. `form-action 'self'` stays as a backstop.
 - Client options: `persistSession: true` (localStorage, the default), `autoRefreshToken: true`, `detectSessionInUrl: true`, `flowType: 'pkce'`. Tokens in `localStorage` can be read by any script on our origin, so the strict CSP (`script-src 'self'`, no third-party scripts) and `textContent`-only rendering are now **the** defence for the console's keys to the kingdom (Ward, T6).
 - **Google:** `signInWithOAuth({ provider: 'google', options: { redirectTo: '<production-origin>/auth/callback' } })`. This is a top-level navigation (origin → Supabase → Google → Supabase → origin), so it is not governed by `connect-src`. The Google client secret lives only in the Supabase dashboard. **Google sign-in inside an iPhone Home Screen app is unconfirmed** until Tess's device pass (Pip's matrix, `knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md` §8). Email and password is the guaranteed path there.
 - **Why email links can't rely on PKCE:** the code verifier is stored where the flow started. In auth-js 2.120.0 a `?code=` that arrives where no verifier is stored is **silently ignored**: no error, no session, and the code stays in the URL (Pip, tested). An iPhone Home Screen app is a separate context from Safari, and email links open in Safari or the mail app. So a sign-up started in the app can't be finished by tapping a PKCE link.
@@ -170,6 +172,14 @@ Route table (doc 04 owns the route details; Otto writes them in T7):
   - Supabase warns that mail scanners can use up the default `{{ .ConfirmationURL }}` link. It lists an OTP or a button on your own page as the fix (<https://supabase.com/docs/guides/auth/auth-email-templates>). Real scanner behaviour is **to verify**.
   - The "wrong app or browser" state (a `?code=` with no session) is Wren's screen. The app strips `code` from the URL with `history.replaceState`.
   - OTP length and expiry settings are **to verify** in the dashboard.
+- **Canonical auth routes (decided 2026-12-14; every team doc and example uses these two and no others):**
+
+  | Route | Serves | Reached from | What the page does |
+  |---|---|---|---|
+  | `/auth/callback` | **OAuth/PKCE return only** (Continue with Google) | `signInWithOAuth({ options: { redirectTo: '<origin>/auth/callback' } })` → Supabase → `?code=…` | supabase-js exchanges the code (`detectSessionInUrl`), the page strips `code` with `history.replaceState` and returns to a same-origin `next`. A `?code=` with no stored verifier shows Wren's "wrong app or browser" state |
+  | `/auth/confirm` | **Every email link:** sign-up confirmation (`type=email`) and the password-recovery landing (`type=recovery`) | The fallback link in the two email templates: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` or `&type=recovery` (the form in Supabase's password guide) | Verify-only, behind a button tap: `verifyOtp({ token_hash, type })`. For `email` it then says "Open Beach Day and sign in". For `recovery` it then shows the set-new-password form (`updateUser({ password })`, then `signOut({ scope: 'others' })`, §6) |
+
+  The **primary** path for both emails is the 6-digit code typed into the screen the person is already on (no route at all). `emailRedirectTo` and `resetPasswordForEmail(…, { redirectTo })` are set to `<origin>/auth/confirm`, so Supabase's allow-list check sees an allowed URL even though our templates build the link from `{{ .SiteURL }}`. Both pages are served by the one `/auth/*` → `/auth/index.html` rewrite (doc 03 §5), which keeps the query. There is no `/auth/reset` and no `/auth/new-password`.
 - **Redirect allow-list (Supabase → Authentication → URL Configuration):**
   - Site URL = `<production-origin>`.
   - Exact entries: `<production-origin>/auth/callback`, `<production-origin>/auth/confirm`, plus `http://localhost:<port>/auth/callback` and `/auth/confirm` for development.
@@ -193,10 +203,11 @@ A background Function can outlive the access token, and Netlify retries it "afte
 ## 9. Rate limits
 
 - **Netlify (2 code-based rules on Free, [D-004](../decisions.md)):** `/api/session` no longer exists, so its rule is free.
-  - Proposal: rule 1 stays on the Function that serves `/api/chat` and `/api/jobs` (Claude spend).
-  - Proposal: rule 2 moves to the proposals Function (`/api/proposals/*`, which includes Approve: GitHub writes and 15-credit deploys).
-  - Every other limit stays an app-level Blobs counter.
-  - Otto (doc 04 §5.5) and Penny confirm.
+  - Rule 1 on `chat.mts` (`/api/chat`): a Claude stream starts before any exact cap can stop it.
+  - Rule 2 on `proposals.mts` (`/api/proposals/*`, including Approve: Auth-server calls, GitHub writes and 15-credit deploys).
+  - `jobs.mts` has **none**: it serves the 2–3 s poll (`GET /api/jobs/{id}`), and enqueue is capped by Blobs counters (≤ 2 running, ≤ 10 a day). A rule lives in one Function's config, so it can't span `chat.mts` and `jobs.mts`.
+  - `agents.mts` has none either (a third rule isn't allowed). Every other limit is an app-level Blobs counter.
+  - Agreed in doc 04 §5.5 (option B); Penny confirms.
 - **Supabase Auth limits replace our login lockout:**
   - Sign-ups and sign-ins: 30 per 5 minutes per IP.
   - Token endpoint (password, refresh and PKCE grants): 150 per 5 minutes per IP.
@@ -217,7 +228,8 @@ All set in the Netlify UI, not `netlify.toml` (Netlify: "Environment variables d
 | `GITHUB_READ_TOKEN` | secret | agent-run read tools | New. A fine-grained PAT with Contents **Read** only, so a prompt-injected job can't write. Rules in `docs/security/console-rules.md` (Ward, T6) |
 | `CONSOLE_COMMITS_ENABLED` | not secret | approve | New in doc 03 (already in Penny's notes). Approve commits only when it is `"true"`: a kill switch |
 | `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` | — | — | **Removed** |
-| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any value starting `sb_secret_` | — | — | **Forbidden.** Every Function fails closed (500 `misconfigured`) if any is set, the same pattern as the `ANTHROPIC_BASE_URL` guard ([D-006](../decisions.md)). `SUPABASE_JWT_SECRET` (the legacy shared secret) is my addition to the list |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` | — | — | **Forbidden names.** Every Function fails closed (500 `misconfigured`) if any is set, the same pattern as the `ANTHROPIC_BASE_URL` guard ([D-006](../decisions.md)). `SUPABASE_JWT_SECRET` is the legacy shared signing secret: anyone holding it can mint tokens |
+| *any* variable | — | — | **Forbidden values**, whatever the name: a value containing `sb_secret_` anywhere, or a JWT whose payload has `"role":"service_role"` (the legacy key). The guard checks values as well as names, because a secret pasted under an innocent name bypasses RLS just the same (Penny's `knowledge/netlify-engineer/examples/02-function-guards`) |
 
 Supabase: secret keys "bypass Row Level Security" and "A project doesn't need any secret keys if nothing uses them". So the lead deletes them, and disables the legacy `anon` and `service_role` keys (§14).
 
@@ -225,7 +237,8 @@ The `dist/` scan (Ward and Penny) must **fail** on `sb_secret_`, on any JWT whos
 
 ## 11. CSP
 
-`connect-src` adds exactly `https://<project-ref>.supabase.co` (Auth, the Data API if the browser ever reads its own profile, and the JWKS). Nothing for Google: OAuth is a top-level navigation, and the Google button is our own HTML with a self-hosted logo, following Google's branding guidelines (Wren). No CAPTCHA script (§13). Penny reviews the header in doc 03 §5.
+`connect-src` adds exactly `https://<project-ref>.supabase.co` (Auth, the Data API if the browser ever reads its own profile, and the JWKS). Nothing for Google: OAuth is a top-level navigation, and the Google button is our own HTML with a self-hosted logo, following Google's branding guidelines (Wren). No CAPTCHA script (§13). Penny's browser test confirmed this is the only addition (doc 03 §5).
+- **No Google avatar.** `img-src 'self' data:` would block a Google profile picture (`user_metadata.avatar_url`; that it is a `googleusercontent.com` host is **to verify**). The UI shows the email only, so the CSP doesn't widen and no third-party image request leaks who is signed in.
 
 ## 12. Availability: paused or unavailable Supabase
 
@@ -261,7 +274,11 @@ Each step is in a dashboard, not in git. Nothing here needs an agent to see a se
 6. **Email:**
    - Keep "Confirm email" on.
    - Configure **custom SMTP** (a provider the lead picks; plan §5 Q5), then raise the email rate limit above 2 per hour.
-   - Edit the Confirm signup and Reset password templates to the code-first form in §7: the `{{ .Token }}` code, plus a `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=…` link.
+   - **Paste the two templates** (Authentication → Email Templates). They are code-first (§7): the `{{ .Token }}` code comes first, and the link goes to our verify-only `/auth/confirm` page, not `{{ .ConfirmationURL }}`. Wording is Wren's (`docs/design/ux/auth-flows.md` §6), adapted to the code; plain text, no images of text, no safety wording. Variables: <https://supabase.com/docs/guides/auth/auth-email-templates>.
+     - *Confirm signup.* Subject: `Confirm your email for Beach Day`. Body: `Your Beach Day code for {{ .Email }} is {{ .Token }}. Type it on the screen where you created your account.` / `Or open this link to confirm, then sign in: {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` / `If you didn't ask, you can ignore this email.`
+     - *Reset password.* Subject: `Reset your Beach Day password`. Body: `Your code to reset your Beach Day password is {{ .Token }}. Type it on the screen where you asked for it.` / `Or open this link to set a new password: {{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery` / `The code and link work once. If you didn't ask, you can ignore this email; your password hasn't changed.`
+   - Turn on the **Password changed** and **Sign-in method linked** security notifications (§6).
+   - **Passwords** (Authentication → Providers → Email, or the password settings page; exact place **to verify**): minimum length **15**, no character-type requirements (§6).
 7. **API keys:**
    - Copy the **publishable** key into Netlify as `VITE_SUPABASE_PUBLISHABLE_KEY`, and the URL as `VITE_SUPABASE_URL`.
    - Delete every secret key, then **disable the legacy `anon` and `service_role` keys** ("They stay valid until you disable them").
@@ -276,14 +293,15 @@ Each step is in a dashboard, not in git. Nothing here needs an agent to see a se
 ## 15. Open items and "to verify"
 
 - Whether `GET /auth/v1/user` counts against the "Sign-ups and sign-ins" per-IP limit. Either way, the design calls it only at Approve.
-- `amr` timestamps across refreshes (§6). jose's default JWKS cache time (§5).
+- `amr` timestamps across refreshes (§6). (jose's JWKS cache defaults: checked, §5.)
 - Supabase redirect globs with `**` in the host (§7). Mail-scanner prefetch of token-hash links (§7).
 - What counts as "activity" for Free-plan pausing (§12). The Supabase and Netlify Functions regions (§14).
 - That the Data API rejects a token from a signed-out session (expected: **no**, it checks only the signature and `exp`, which is why Approve uses the Auth server).
 - That `GET /auth/v1/user` returns `session_not_found` after sign-out (§5). The form of `aud` in a real token (§5).
 - Google sign-in inside an iPhone Home Screen app (§7). OTP length and expiry. Pip's device matrix.
+- The Google avatar host (§11). Where the minimum-password-length setting lives in the dashboard (§14). Whether a password change ends other sessions without our `signOut({ scope: 'others' })` ("depending on configuration", §6).
 - Re-auth method and window at Approve: **Ward decides in `docs/security/`** (§6).
-- Lead decisions: accept D-007; MFA; open sign-up and CAPTCHA; JWT expiry 900 s; SMTP provider; whether to pay for a Supabase custom domain so Google's consent screen shows our name (Pip; plan availability to verify).
+- Lead decisions: accept D-007; MFA; open sign-up and CAPTCHA; JWT expiry 900 s; minimum password length 15 (§6); SMTP provider; whether to pay for a Supabase custom domain so Google's consent screen shows our name (Pip; plan availability to verify).
 
 ## Sources
 
@@ -307,6 +325,9 @@ Supabase:
 - Custom access token hook: <https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook>
 - Auth rate limits: <https://supabase.com/docs/guides/auth/rate-limits>
 - Custom SMTP (default sender: team only, 2 per hour): <https://supabase.com/docs/guides/auth/auth-smtp>
+- Password security ("Anything less than 8 characters is not recommended"; leaked-password check Pro+): <https://supabase.com/docs/guides/auth/password-security>
+- `signOut` scopes `global` / `local` / `others`: <https://supabase.com/docs/reference/javascript/auth-signout>
+- Securing your API (default grants, revoke then grant): <https://supabase.com/docs/guides/api/securing-your-api>
 - API keys (publishable vs secret, legacy deprecation "early 2027", disable legacy keys): <https://supabase.com/docs/guides/api/api-keys>
 - MFA (`aal2`): <https://supabase.com/docs/guides/auth/auth-mfa> · TOTP is free and on by default: <https://supabase.com/docs/guides/auth/auth-mfa/totp>
 - CAPTCHA: <https://supabase.com/docs/guides/auth/auth-captcha>
@@ -319,6 +340,9 @@ Netlify:
 - Rate limiting (2 rules on Free): <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/>
 
 Other:
-- jose (`jwtVerify`, `createRemoteJWKSet`): <https://github.com/panva/jose>
+- jose (`jwtVerify`, `createRemoteJWKSet`; defaults read from the installed 6.3.1 package): <https://github.com/panva/jose>
+- PostgreSQL row security (TRUNCATE not subject to RLS): <https://www.postgresql.org/docs/current/ddl-rowsecurity.html>
+- OWASP Authentication (15 characters without MFA, citing NIST SP 800-63B): <https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html> · Forgot Password (invalidate sessions, notify): <https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html>
+- W3C Referrer Policy (last token wins): <https://www.w3.org/TR/referrer-policy/>
 - Google OAuth 2.0 for web server apps (redirect URIs, consent): <https://developers.google.com/identity/protocols/oauth2/web-server>
 - Google sign-in branding guidelines: <https://developers.google.com/identity/branding-guidelines>

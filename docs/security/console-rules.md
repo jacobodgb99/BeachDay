@@ -1,0 +1,195 @@
+# Agent Console security rules
+
+> **Status:** the rules that depend on Supabase Auth are part of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), which is **Proposed, not accepted**. Rules marked **(any auth)** apply under the accepted password gate too and are in force for the build either way. Owner: security-expert (Ward). Written 2026-12-14. The threat model they come from: [`threat-model.md`](threat-model.md). Route-by-route checks: [doc 04 §5.2](../04-agent-console.md). Design: [`architecture/auth.md`](../architecture/auth.md).
+>
+> Runnable proofs: `knowledge/security-expert/examples/01-approve-gate` (§1), `02-request-guard-csrf-origin` (§2), `03-path-allowlist-and-secret-scan` (§3, §5, §6); Juno's `knowledge/supabase-auth-engineer/examples/01–03` (RLS, the token and role guard, redirects). Facts read from Supabase's Auth server source: `knowledge/security-expert/docs/supabase-auth-server-facts.md`.
+
+These rules win over anything in docs 03–05 that is weaker. If a doc disagrees, raise it with Ward through the orchestrator. Don't quietly pick the weaker one.
+
+## 1. Approve (`POST /api/proposals/{id}/approve`)
+
+Only the human lead approves, by clicking **Approve** in the console. No tool, job or agent can reach this route. The Function runs the request guard (§2) and the `standard` token and role check, then these checks, in this order (cheap local refusals first):
+
+| # | Check | Refusal | Rule source |
+|---|---|---|---|
+| 1 | The request carries no job MAC header (`x-job-mac`) | 403 `job_mac_not_accepted` | auth.md §8: a job MAC is never authority here |
+| 2 | `context.deploy.context === "production"` | 403 `not_production` | [D-003](../decisions.md); Deploy Previews see the same env vars on Free ([D-004](../decisions.md)) **(any auth)** |
+| 3 | `CONSOLE_COMMITS_ENABLED === "true"`, exactly | 403 `commits_disabled` | Kill switch. Unset, `"TRUE"` or `"1"` all mean off **(any auth)** |
+| 4 | `session_id` is a UUID and not the nil UUID | 401 `invalid_token` | The Auth server checks the session only when one is present (server facts §2) |
+| 5 | **Recent sign-in** (§1.1) | 401 `reauth_required` | OWASP "Require Re-authentication for Sensitive Features" |
+| 6 | `aal === "aal2"` if the lead turns MFA on (§1.2) | 401 `mfa_required` (new code, Needs → Ellis) | |
+| 7 | **Auth server:** `getUser(jwt)` / `GET /auth/v1/user` with the same token returns 200 and `id === sub` | 4xx gives 401 `invalid_token` (a signed-out session gives `session_not_found`). 429, 5xx or no answer gives 503 `auth_unavailable` | auth.md §5; server facts §2 |
+| 8 | Credit estimate ≥ 30. An unknown estimate counts as too low | 409 `credit_budget_low` | D-004 **(any auth)** |
+| 9 | Proposal status is `pending`, then an ETag-conditional claim to `approving` | 409 `not_pending` | Doc 04 §4 **(any auth)** |
+| 10 | **Diff-hash binding** (§1.3) | 409 `proposal_changed` | **(any auth)** |
+| 11 | Allow-list and content checks run again on the stored files (§3) | 422 `proposal_invalid` | OWASP LLM: "Re-check authorization for every action at execution time" **(any auth)** |
+
+Only then does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The audit entry records the user id, `session_id`, proposal id, diff hash, sign-in time and commit SHA. **Never a token.**
+
+### 1.1 Re-auth method (decided)
+- **Rule:** the latest `amr[].timestamp` whose method is `password`, `oauth`, `totp`, `mfa/phone`, `mfa/webauthn` or `passkey` must be **≤ 600 s old** and no more than 30 s in the future.
+  - `token_refresh`, `recovery`, `otp`, `magiclink`, `email/signup`, `invite`, `email_change`, `anonymous` and `mfa/recovery_code` never count. OWASP asks for re-authentication **after** account recovery, so a reset link isn't one.
+  - A legacy string-only `amr` (no timestamps) doesn't count.
+- **Why `amr`, not `iat`:** `iat` changes at every refresh. The `amr` timestamps come from `mfa_amr_claims.updated_at`, which only a sign-in or an MFA verification writes (server facts §1). So a stolen **refresh token** can mint fresh access tokens all day, but never one that passes this check.
+- **Why not `reauthenticate()`:** I agree with Ellis and Kit. Supabase documents it for password changes, treats "the last 24 hours" as recent, and sends an emailed nonce (so Approve would depend on SMTP).
+- **UX:** Wren's "Confirm it's you" dialog (`auth-flows.md` §4.7). Signing in again creates a new session that passes. With MFA, a TOTP step-up in the current session also passes.
+- Google re-auth proves control of a live Google session in that browser. It can complete without the lead typing anything. That is one more reason for MFA (§1.2).
+- Live checks: SEC-T05 and SEC-T06 (`threat-model.md`).
+
+### 1.2 MFA for `super_admin` (lead decision, plan §5 Q2)
+- **Ward's recommendation:** enrol TOTP and require `aal2` at Approve **before `CONSOLE_COMMITS_ENABLED` is first set to `"true"`**.
+- Without it, whoever controls the lead's email (password reset) or Google account controls `main`.
+- If the lead declines, record it as an accepted risk in the D-007 acceptance.
+- Supabase's own caveat: removing a factor downgrades `aal` only "after the refresh interval has lapsed". That is ≤ 900 s with our expiry.
+
+### 1.3 Diff-hash binding
+- **Hash:** `diffHash = SHA-256(JSON ["beachday-proposal-v1", id, baseSha, [[path, action, sha256(content) | null] …sorted by path]])`.
+- **Flow:** it is computed when the proposal is stored. The review screen shows it (short form) and sends it back with Approve. The server **recomputes** it from the stored record, never reading a stored hash back, and compares it with `timingSafeEqual`.
+- **Proposals are immutable:** "Ask agent to revise" creates a new proposal id. This closes the gap between review and commit (a job or a Blobs write changing the files after the lead looked).
+
+### 1.4 Token lifetime (Ellis's question): **900 s confirmed**
+- Supabase: "We do not recommend going below 5 minutes for the JWT expiration time", and "Most applications should use the default expiration time of 1 hour". Source: <https://supabase.com/docs/guides/auth/sessions>
+- 15 minutes bounds the window in which a signed-out or stolen access token still passes the `standard` routes, at the cost of 4 refreshes an hour per open tab. The token endpoint allows 150 per 5 minutes per IP.
+- It is set in the dashboard (Auth settings → Sessions, per that page). Under the lead's setup step 3 (auth.md §14).
+
+## 2. Every `/api/*` route
+Order: env guard (§6) → request guard → `requireSuperAdmin(req, level)` → route logic.
+- **Credentials only from `Authorization: Bearer <one JWT>`.** Never from a cookie, a query string or the body.
+  - Any `access_token`, `refresh_token`, `token`, `jwt`, `apikey`, `code` or `token_hash` query parameter gives 400.
+  - `/api/*` sets no cookies.
+- **Why CSRF doesn't reach `/api/*` now:** the browser attaches cookies by itself, but never an `Authorization` header. Setting that header cross-origin forces a CORS preflight, and we answer none (MDN CORS; OWASP: "requests with custom headers are automatically subject to the same-origin policy").
+- **Defence in depth, kept:** POST needs `Sec-Fetch-Site: same-origin`, or, if that header is missing, `Origin` equal to the site origin. Otherwise 403.
+- **No CORS:** no `Access-Control-Allow-*` header on any `/api/*` response. `OPTIONS` and unserved methods get 405.
+- **Token checks (Juno's guard):**
+  - Header `alg` is `ES256` (`RS256` only if the project ever uses RSA) with a `kid`, rejected **before** any key lookup or network call.
+  - Signature against the project JWKS (cache ≤ 10 minutes).
+  - `exp`, `iss === https://<ref>.supabase.co/auth/v1`, `aud` includes `authenticated` (string or array), `role === "authenticated"`, `is_anonymous !== true`, a UUID `sub`, and a UUID `session_id` that isn't the nil UUID.
+  - `getClaims()` alone is **not** acceptable. It skips `iss`, `aud` and `role`, and falls back to the Auth server for HS256 or a missing `kid`.
+- **Role:** `public.profiles.role` read per request with the caller's own token. Exactly one row with `super_admin`, else 403. Never from a claim, `user_metadata`, `app_metadata` or the browser.
+- **Negative role cache (answer to Otto's question c):** each warm Function instance may cache "this `sub` is **not** `super_admin`" for ≤ 60 s.
+  - This saves the Data API read when an ordinary signed-up user hammers a route.
+  - It may **never** cache an allow: demotion must take effect on the next request.
+  - A promoted account waits at most 60 s.
+- **Fail closed:** JWKS, Data API or Auth unreachable gives 503 `auth_unavailable`. There is no fallback password and no "allow if Supabase is down".
+- **Responses:** `Cache-Control: no-store`, a JSON failure code only, no upstream detail.
+- The Agents page renders nothing from the console until `GET /api/agents` returns 200.
+
+## 3. Allow-list of paths agents may change (`_lib/allowlist.ts`, authoritative) **(any auth, plus the D-007 entries)**
+Checked at proposal time **and** at Approve (§1 #11). Deny wins.
+
+```ts
+ALLOW = ["src/**", "public/**", "index.html", "tests/**", "docs/**", "README.md"]
+DENY  = [
+  "netlify/**", "netlify.toml", "public/_headers", "public/_redirects", ".claude/**", ".github/**",
+  "package.json", "package-lock.json", "pnpm-lock.yaml", "vite.config.*", "tsconfig*.json",
+  "**/.env*", "**/*.pem", "**/*.key", "public/sw.js",
+  "console/**", "src/console/**",                       // the console can't rewrite its own diff view or Approve button
+  "src/pwa/**",                                         // install and update code persists on phones
+  "src/auth/**", "public/auth/**", "supabase/**",       // sign-in code and pages, migrations, RLS (D-007)
+  "src/types/auth.ts",                                  // the guard's contract
+  "docs/decisions.md", "docs/security/**", "tests/security/**",   // the rules and the tests that enforce them
+]
+```
+- **Paths:** reject absolute paths, `..` and `.` segments, backslashes, NUL, drive letters, non-normalised paths and paths over 200 characters. At most 10 files and 200 KB per file. No binary. The action is `create`, `update` or `delete` only.
+- **Content rejected:**
+  - `sk-ant-`, `github_pat_`, `gh[pousr]_`, private keys, `sb_secret_` and any JWT whose payload says `"role":"service_role"`.
+  - `process.env` in `src/**`.
+  - The Supabase session storage key (`sb-<ref>-auth-token`, `…-code-verifier`) anywhere outside `src/auth/**`.
+- **Red flags (shown, not blocking):** storage or cookie access, the word "supabase", navigation or `sendBeacon`, `eval`/`new Function`, new `<script>`/`<iframe>`/workers, and absolute URLs to hosts other than Open-Meteo and NWS.
+  - The review screen shows a "touches sensitive APIs" badge, and the Approve confirmation names each flag.
+  - Why: tokens live in `localStorage` on the same origin as every allowed file (§10).
+- **Answers to Otto's question (a):**
+  - `src/types/auth.ts` is **denied**. It is cheap to deny, and loosening it would weaken the compile-time checks on the guard.
+  - `tests/**` stays allowed **only while the Netlify build runs no tests**. If the build ever runs tests, `tests/**` moves to DENY, because test code would run with every env var visible (D-004).
+  - `tests/security/**` is denied now: an agent mustn't be able to weaken the tests that hold these rules.
+- Doc 04 §5.4 matches this list except the three entries above (`src/types/auth.ts`, `public/auth/**`, `tests/security/**`) and the session-key content rule. Needs → Otto.
+
+## 4. GitHub tokens and the job MAC
+- **`GITHUB_TOKEN`:** a fine-grained PAT, BeachDay only, Contents read/write, no Workflows, 90 days ([D-005](../decisions.md), unchanged). It is referenced **only** by the approve Function (`proposals.mts`).
+- **`GITHUB_READ_TOKEN`:** the same recipe with **Contents: Read-only**. It is used only by the background run's `list_files`/`read_file`, the code that reads untrusted repo text and model output. A prompt-injected job holds no write credential.
+- Both are visible to every Function and the build on Free (no scopes, D-004). So the split is enforced by a grep test (SEC-T21) and review. Rotate both on the 90-day reminder.
+- **`JOB_HMAC_KEY`:** ≥ 32 random bytes. Used only by `POST /api/jobs` (sign) and `agent-run` (verify).
+  - The MAC is over the canonical `{jobId, userId, role, verifiedAt}`, compared with `timingSafeEqual`, and valid for ≤ 300 s after `verifiedAt` (it covers Netlify's two retries). The ETag claim then makes the run happen once.
+  - `agent-run` never accepts a bearer token as authority. Approve never accepts a job MAC (§1 #1).
+  - A running job can outlive a sign-out or demotion by ≤ ~15 minutes. That is accepted, because a job can only produce a proposal and Approve re-checks everything.
+
+## 5. Functions import only types from `src/**` **(any auth)**
+- `src/**` is agent-editable. A runtime import from it into `netlify/functions/**` would run an approved agent change next to `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` and `JOB_HMAC_KEY`.
+- Only `import type`, `export type`, or `{ type A }` imports may point into `src/**`. No side-effect, dynamic or `require` imports.
+- Enforced in CI with `check-imports.ts` (example 03, SEC-T20). If the build adds path aliases, extend the check or ban aliases in Functions.
+
+## 6. Environment variables and secrets **(Free plan: every variable is visible to builds and Functions)**
+| Variable | Class | Used by |
+|---|---|---|
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | **public by design** (`sb_publishable_…`) | browser bundle and Functions |
+| `ANTHROPIC_API_KEY` | secret | chat, agent-run ([D-006](../decisions.md): `ANTHROPIC_BASE_URL` must be unset) |
+| `GITHUB_TOKEN` | secret | approve only |
+| `GITHUB_READ_TOKEN` | secret | agent-run only |
+| `JOB_HMAC_KEY` | secret | jobs, agent-run |
+| `CONSOLE_COMMITS_ENABLED`, `AGENT_DAILY_TOKEN_BUDGET`, `GITHUB_OWNER`, `GITHUB_REPO` | config | Functions |
+| `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` | **removed** with D-007 | — |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any `*SERVICE_ROLE*` name, any value with `sb_secret_`, any JWT whose payload says `service_role` | **forbidden** | Every Function fails closed with 500 `misconfigured` (Penny's example 02 and Juno's example 02). The lead deletes Supabase secret keys and disables the legacy `anon`/`service_role` keys |
+
+- Build scripts never print or embed env values. No secret gets a `VITE_` prefix.
+- **`dist/` scan** (last build step, example 03). It **fails** on:
+  - the values of `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN` and `JOB_HMAC_KEY`, and of any other non-`VITE_` variable whose name looks secret;
+  - `sk-ant-`, `github_pat_`, `gh?_`, private keys and `sb_secret_`;
+  - any service_role JWT;
+  - **any `VITE_*` variable other than the public pair** (Penny's rule: Vite embeds every `VITE_*` value).
+- It **passes** the URL and `sb_publishable_…`.
+
+## 7. Logging, audit and browser storage **(any auth)**
+- Logs redact `authorization`, `apikey`, cookies and any JWT-shaped string. Never log a token, a PKCE code, a `token_hash` or an email OTP. Failure logs carry the code (`invalid_token`, …), not the token or upstream body.
+- The audit log (Blobs `audit`) records approve and reject decisions with the user id, `session_id`, proposal id, diff hash and outcome.
+- **Chat drafts stay in memory only** (Wren's question in `auth-flows.md` §4.7). Nothing from the console goes into `localStorage`, `sessionStorage` or IndexedDB. Supabase's own session key is the only exception.
+
+## 8. Rate limits (Free plan: 2 code-based rules)
+**Confirmed, my security view: doc 04 §5.5 option B.**
+- **Rule 1** on `chat.mts` (`/api/chat`): 10 / 60 s per IP. Chat is where spend starts before an exact cap can stop it.
+- **Rule 2** on `proposals.mts` (`/api/proposals/*`, including Approve): **20 / 60 s** per IP. This is the value for the build. Penny's example uses 30; align it to 20 (Needs → Penny).
+- **No third rule.** Free documents 2, and an invalid rule "does not fail the deploy" (Penny), so an extra rule could silently do nothing.
+- `jobs.mts` and `agents.mts` have no platform rule. Their limits are Blobs counters keyed by the verified `sub`, plus the negative role cache (§2).
+  - Job caps (≤ 2 running, ≤ 10/day, 5/min) are ETag-claimed.
+  - App-level Approve limit: 5 per 5 minutes.
+- My corrections to the rationale:
+  - The Auth server source puts no limiter on `GET /user` (only on `PUT`). Whether hosted Supabase limits it is to verify (SEC-T07). It doesn't change the choice.
+  - Forged tokens never reach `getUser()` anyway: it runs only at Approve, after local verification and the `super_admin` read.
+- Sign-in limits are Supabase's: 30 sign-ins or sign-ups per 5 min per IP, and 150 token requests per 5 min per IP. They replace our lockout.
+
+## 9. Redirects and email links (D-007)
+- **Supabase Redirect URLs:** exactly `https://<prod>/auth/callback` and `https://<prod>/auth/confirm`. Site URL = the production origin.
+  - Localhost is allowed only in a separate development project, or removed before launch.
+  - **No wildcard of any kind, and no Deploy Preview entry.** Juno's `lint-allowlist.ts` must pass on the exported list (SEC-T10).
+- **Answer to Ellis:** yes, `https://**--<site>.netlify.app/**` is an **open redirect to any host**. Supabase matches the glob against the whole URL, and `**` crosses `.` and `/`. With the real matcher, `https://evil.example/x--<site>.netlify.app/` matches (server facts §4). A single `*` stays inside one label but still admits every branch-deploy host.
+- Supabase accepts **any path** on the Site URL's own host, whatever the exact entries say (server facts §4). So:
+  - no page on our origin may redirect to a URL taken from input;
+  - `next` values go through `safeNext` (same-origin paths only);
+  - `/auth/*` sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- `flowType: 'pkce'` is set explicitly and unit-tested (SEC-T25). Email confirmation and reset are code-first (`verifyOtp`).
+- The service worker never touches `*.supabase.co`, `/api/*`, or `/auth/*` URLs with `code` or `token_hash` (Pip, SEC-T26).
+- Callback error text (`error_description`) is shown only as our own copy, never as HTML.
+
+## 10. Same-origin code and the lead's session (answer to Otto's question b)
+- **The risk:** every allowed path that ships script (`src/**` except the denied folders, `index.html`, `public/**`) runs on the same origin as `/console/`. Same-origin code can:
+  - read `sb-<ref>-auth-token` (access **and refresh** token);
+  - call `/api/*` as the lead, including Approve right after the lead re-authenticates.
+- **What D-007 changes:** the old cookie design had the same-origin problem for calls (the cookie was sent to `/api/*` from any same-origin script). It was `HttpOnly`, though, so it couldn't be **taken away**. D-007 adds token theft (the refresh token keeps working off-device).
+  - Re-auth (§1.1) stops a stolen token from approving later.
+  - It can't stop script running **inside** the lead's browser at the moment they approve.
+- **Is the narrowed allow-list plus CSP enough?** It is enough for the design phase. It is **not** enough on its own for enabling commits:
+  - CSP can't stop a top-level navigation that carries the token away.
+  - The narrowed list keeps the console's own code out of agents' reach, but not the public app's code, and the public app shares the origin.
+- **Recommendation (High, T11):**
+  - Serve the console from **its own origin**, for example a second Netlify project (or subdomain) built from the same repo that publishes only `console/**`, `src/console/**`, `src/auth/**` and types. Then nothing agent-editable ever runs where the lead's console session lives. OWASP: "Avoid hosting multiple applications on the same origin … use different subdomains instead."
+  - Costs: another project's production deploys (15 credits each, but it changes only through git), one more Redirect URL, and the console isn't part of the installed PWA.
+  - That is an architecture change: Needs → Ellis, then a lead decision.
+- **If the lead keeps one origin:**
+  - The human diff review of every browser-code proposal is the control, helped by the red-flag badge and MFA.
+  - The lead records it as an accepted risk when accepting D-007.
+
+## 11. Preconditions before `CONSOLE_COMMITS_ENABLED` is first set to `"true"` (release gate)
+1. D-007 accepted by the lead (or the password-gate design built and reviewed instead).
+2. Every SEC test in `threat-model.md` marked **pre-commit** passes in CI, and the live checks SEC-T05, T06 and T09 have been run on the real project.
+3. The asymmetric ES256 signing key is active and the JWKS lists it. JWT expiry is 900 s. Confirm email is on. Custom SMTP is set up. No secret or legacy key is enabled. The Redirect URLs pass the lint.
+4. Decisions recorded: MFA for `super_admin` (§1.2) and the console origin (§10), each either done or accepted as a risk.
+5. Ward's go in `docs/security/reviews/`.

@@ -48,7 +48,7 @@
 └─ docs/                   # this research
 ```
 
-There is no `session.mts`: sign-in moves to Supabase, so `/api/session` goes away (proposed, [D-007](decisions.md)). The auth pages `/auth/callback` (Google PKCE return) and `/auth/confirm` (verify-only email link) are static front-end routes, not Functions. Functions import only **types** from `src/**`.
+There is no `session.mts`: sign-in moves to Supabase, so `/api/session` goes away (proposed, [D-007](decisions.md)). The auth pages `/auth/callback` (Google PKCE return only) and `/auth/confirm` (every email link: sign-up confirmation and the password-recovery landing) are static front-end routes, not Functions; these two are the only auth routes ([auth.md](architecture/auth.md) §7). Functions import only **types** from `src/**`.
 
 ## 3. Request flow
 
