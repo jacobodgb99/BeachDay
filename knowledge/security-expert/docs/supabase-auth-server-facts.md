@@ -8,17 +8,17 @@ Checked by Ward for T6 (Supabase Auth design, [D-007](../../../docs/decisions.md
 - The refresh path (`internal/tokens/service.go`, refresh-token grant) calls `GenerateAccessToken(… AuthenticationMethod: models.TokenRefresh …)`. `GenerateAccessToken` builds `amr` from `session.CalculateAALAndAMR` and passes `params.AuthenticationMethod` only to the custom access-token hook input. **No `mfa_amr_claims` row is written on refresh.** So a refreshed token keeps the original sign-in timestamp. (Kit's note says `token_refresh` "can appear". In this source it doesn't from a refresh, but the gate ignores it anyway.)
 - Method names (`internal/models/factor.go`): `oauth`, `password`, `otp`, `totp`, `recovery`, `invite`, `sso/saml`, `magiclink`, `email/signup`, `email_change`, `token_refresh`, `anonymous`, `mfa/phone`, `mfa/webauthn`, `mfa/recovery_code`, `web3`, `oauth_provider/authorization_code`, `passkey`.
 - A new sign-in creates a **new session** with its own `amr`. A TOTP verify inside an existing session upserts `totp` with a fresh timestamp, so a TOTP step-up counts as re-auth.
-- Consequence: `examples/01-approve-gate` reads the latest timestamp among `password`, `oauth`, `totp`, `mfa/phone`, `mfa/webauthn` and `passkey`. Live check: **SEC-T06**.
+- Consequence: `examples/01-approve-gate` reads the latest timestamp among `password`, `oauth`, `totp`, `mfa/phone`, `mfa/webauthn` and `passkey`. Live check: **AUTH-APR-04 (live check 3)**.
 
 ## 2. `GET /auth/v1/user` rejects a signed-out session
 - `internal/api/auth.go`, `maybeLoadUserOrSession`: loads the user by `sub` (missing user: 403 `user_not_found`). If `session_id` is present and not the nil UUID, it loads the session, and a missing session gives **403 `session_not_found`** ("Session from session_id claim in JWT does not exist"). `authenticateBearerToken` then rejects banned users (403 `user_banned`).
 - Supabase's sessions guide: "When the user signs out, the sessions affected by the sign-out are removed from the database entirely." So after sign-out, `getUser(jwt)` fails while local JWT verification still passes until `exp`.
 - **Without a `session_id` claim (or with the nil UUID) the session isn't checked at all.** So the Approve gate refuses tokens without a real `session_id` before calling the Auth server.
-- Live check: **SEC-T05** (Ellis asked for it).
+- Live check: **AUTH-APR-01 (live check 1)** (Ellis asked for it).
 
 ## 3. The `GET /user` rate limit
 - `internal/api/api.go`: `r.Route("/user", …)`: `Get("/", api.UserGet)` has **no** `limitHandler`. Only `Put("/", …)` has `limiterOpts.User`.
-- The rate-limits guide lists `/auth/v1/user` under the per-IP "30 requests per 5 minutes" bucket, which may mean `PUT` only, or an edge limit in front of the server. **To verify on a live project (SEC-T07).**
+- The rate-limits guide lists `/auth/v1/user` under the per-IP "30 requests per 5 minutes" bucket, which may mean `PUT` only, or an edge limit in front of the server. **To verify on a live project (SEC-01).**
 - Either way, the design calls `getUser()` only at Approve, only after local verification and the `super_admin` profile read. So a stranger's forged tokens never reach it, and can't use up the lead's bucket.
 
 ## 4. The redirect allow-list: a `**` in the host is an open redirect (Ellis's question)
@@ -104,4 +104,4 @@ func main() {
 ```
 
 ## 5. Things still to verify on a live project
-SEC-T05 (`session_not_found` after sign-out), SEC-T06 (`amr` stable across refresh), SEC-T07 (`GET /user` limit), SEC-T08 (whether `aud` is a string or an array). Also the hosted Auth version and whether the dashboard's redirect matching equals the source above (SEC-T09).
+AUTH-APR-01 (live check 1) (`session_not_found` after sign-out), AUTH-APR-04 (live check 3) (`amr` stable across refresh), SEC-01 (`GET /user` limit), AUTH-API-06 (live check 2) (whether `aud` is a string or an array). Also the hosted Auth version and whether the dashboard's redirect matching equals the source above (SEC-02).

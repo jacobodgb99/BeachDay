@@ -19,7 +19,7 @@ Sources:
   - A 900 s access-token lifetime.
   - Re-auth and `getUser()` at Approve, so a stolen refresh token can't approve.
   - Red-flag labels on proposals that touch storage.
-  - The open recommendation to give the console its own origin (threat model T11).
+  - The open recommendation to give the console its own origin (threat model TH-11).
 - Supabase: "There is no way to revoke a user's access token jwt until it expires." Sign-out revokes the **refresh token** only. So for ≤ 900 s after sign-out, a copied access token still passes the `standard` guard. Approve refuses it, because the Auth server reports `session_not_found`.
 - "Renew the session ID after any privilege level change": a new sign-in creates a new Supabase session (new `session_id`). A role change in `profiles` takes effect on the next request, because the role is read per request and never cached in the token.
 

@@ -46,7 +46,7 @@ Sources:
 ### Passwords and 3.3.8
 - SC 3.3.8: "A cognitive function test (such as remembering a password or solving a puzzle) is not required for any step in an authentication process unless that step provides at least one of" these: an **Alternative** ("Another authentication method that does not rely on a cognitive function test"), a **Mechanism** ("A mechanism is available to assist the user in completing the cognitive function test"), Object Recognition, Personal Content.
 - Understanding 3.3.8: "Blocking people from pasting into authentication fields" forces transcription and fails the criterion unless another method is available. Password managers count as a mechanism.
-- OWASP: "Allow users to paste into the username, password, and MFA fields." and "There should be no password composition rules limiting the type of characters permitted." Length: "Maximum password length should be at least 64 characters". Minimum: shorter than 8 is weak with MFA, shorter than 15 without. Supabase's own advice: "Anything less than 8 characters is not recommended." The Auth setting is the lead's call (open question in `auth-flows.md`); the hint copy uses a `{min}` placeholder.
+- OWASP: "Allow users to paste into the username, password, and MFA fields." and "There should be no password composition rules limiting the type of characters permitted." Length: "Maximum password length should be at least 64 characters". Minimum: shorter than 8 is weak with MFA, shorter than 15 without. Supabase's own advice: "Anything less than 8 characters is not recommended." The proposal in `docs/architecture/auth.md` §6 is 15 (the lead may overrule); the hint copy uses a `{min}` placeholder.
 - Beach Day rule: the password field allows paste, uses `autocomplete`, never `autocomplete="off"`, and has no CAPTCHA puzzle. "Continue with Google" is the "Alternative" for people who can't remember a password. If the lead turns on CAPTCHA for sign-up (Supabase supports hCaptcha and Cloudflare Turnstile), it must not be a puzzle with no alternative. Which variants are accessible: to verify.
 
 ### Autocomplete values
@@ -63,11 +63,11 @@ Sources:
 
 ### Email links, PKCE and other browsers
 - Supabase PKCE: "The code verifier is created and stored locally when the Auth flow is first initiated." and "the code exchange must be initiated on the same browser and device where the flow was started." The code "has a validity of 5 minutes and can only be exchanged for an access token once." So a link opened in another browser or app can't finish. The error shown there: not documented on the page (`flow_state_not_found` is the nearest code, to verify).
-- Beach Day rule: the callback page tells people to open the link where they started, and offers "Sign in" and "Get a new link" from the browser they are in. The check-your-email screens say the same before it happens. What an iOS Home Screen app and Safari share: Pip's note (to verify).
+- Beach Day rule (updated 2026-12-14, Ellis's canonical routes): email links do not use PKCE. The person types the **code** from the email on the screen they are on (`autocomplete="one-time-code"`, HTML spec: "One-time code used for verifying user identity"), or opens the fallback link, which lands on `/auth/confirm` and only verifies after a button tap (mail scanners can "use up" a link that verifies on load: <https://supabase.com/docs/guides/auth/auth-email-templates>). Only the Google return (`/auth/callback`) still needs the same app or browser, and it has a "Finish where you started" screen. What an iOS Home Screen app and Safari share: Pip's note (to verify).
 
 ### Sign out and sessions
 - Supabase `signOut`: "the default `scope` is `'global'`", which signs the user out of every device; `local` ends this device only; `others` ends the other sessions. And: "There is no way to revoke a user's access token jwt until it expires." So copy must never promise that access ends the instant someone signs out.
-- Beach Day rule: "Sign out" (this device) and "Sign out everywhere" are two buttons. Which scope each uses is Ellis's call (to confirm).
+- Beach Day rule: "Sign out" (this device, `local`) and "Sign out everywhere" (`global`) are two buttons. Decided by Ellis in `docs/architecture/auth.md` §6, which also signs the other sessions out after a password change (`others`).
 - Refresh tokens "can only be used once"; a reused one terminates the whole session. That is the "session expired" screen's trigger, together with a 401 from `/api/*`.
 
 ### Google button (branding guidelines)

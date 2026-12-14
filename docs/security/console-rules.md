@@ -34,7 +34,11 @@ Only then does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The
 - **Why not `reauthenticate()`:** I agree with Ellis and Kit. Supabase documents it for password changes, treats "the last 24 hours" as recent, and sends an emailed nonce (so Approve would depend on SMTP).
 - **UX:** Wren's "Confirm it's you" dialog (`auth-flows.md` §4.7). Signing in again creates a new session that passes. With MFA, a TOTP step-up in the current session also passes.
 - Google re-auth proves control of a live Google session in that browser. It can complete without the lead typing anything. That is one more reason for MFA (§1.2).
-- Live checks: SEC-T05 and SEC-T06 (`threat-model.md`).
+- **Named constants** (one place, read by the code and by AUTH-APR-03):
+  - `REAUTH_WINDOW_S = 600`, `REAUTH_METHODS = ["password", "oauth", "totp", "mfa/phone", "mfa/webauthn", "passkey"]` and `SKEW_S = 30`.
+  - In the build they are exported from `netlify/functions/_lib/supabase-auth.ts` (Juno). Today they live in `knowledge/security-expert/examples/01-approve-gate/approve-gate.ts`.
+  - Changing the window or the method list is a security change: Ward reviews it.
+- Tests: AUTH-APR-03 and AUTH-APR-04 (doc 05 §1.3). Live checks 1 and 3 (doc 05 §1.7).
 
 ### 1.2 MFA for `super_admin` (lead decision, plan §5 Q2)
 - **Ward's recommendation:** enrol TOTP and require `aal2` at Approve **before `CONSOLE_COMMITS_ENABLED` is first set to `"true"`**.
@@ -107,16 +111,23 @@ DENY  = [
 ## 4. GitHub tokens and the job MAC
 - **`GITHUB_TOKEN`:** a fine-grained PAT, BeachDay only, Contents read/write, no Workflows, 90 days ([D-005](../decisions.md), unchanged). It is referenced **only** by the approve Function (`proposals.mts`).
 - **`GITHUB_READ_TOKEN`:** the same recipe with **Contents: Read-only**. It is used only by the background run's `list_files`/`read_file`, the code that reads untrusted repo text and model output. A prompt-injected job holds no write credential.
-- Both are visible to every Function and the build on Free (no scopes, D-004). So the split is enforced by a grep test (SEC-T21) and review. Rotate both on the 90-day reminder.
+- Both are visible to every Function and the build on Free (no scopes, D-004). So the split is enforced by a grep test (SEC-04) and review. Rotate both on the 90-day reminder.
 - **`JOB_HMAC_KEY`:** ≥ 32 random bytes. Used only by `POST /api/jobs` (sign) and `agent-run` (verify).
   - The MAC is over the canonical `{jobId, userId, role, verifiedAt}`, compared with `timingSafeEqual`, and valid for ≤ 300 s after `verifiedAt` (it covers Netlify's two retries). The ETag claim then makes the run happen once.
   - `agent-run` never accepts a bearer token as authority. Approve never accepts a job MAC (§1 #1).
+  - **AUTH-JOB-11 (reviewed: the requirement):**
+    - Decode the presented MAC as strict base64url of exactly 32 bytes.
+    - Compare it with the recomputed MAC bytes using `crypto.timingSafeEqual`, and only after checking equal length (the length is public).
+    - Check the stored MAC and the header MAC both, before branching.
+    - Never compare MACs as strings.
+    - The reference is `examples/01-approve-gate/job-mac.ts`. Ward reviews the real `jobs.mts`/`agent-run.mts` against it in the build phase. No unit test can show timing.
+  - A record that is correctly MACed but has a role other than `super_admin` is still refused.
   - A running job can outlive a sign-out or demotion by ≤ ~15 minutes. That is accepted, because a job can only produce a proposal and Approve re-checks everything.
 
 ## 5. Functions import only types from `src/**` **(any auth)**
 - `src/**` is agent-editable. A runtime import from it into `netlify/functions/**` would run an approved agent change next to `ANTHROPIC_API_KEY`, `GITHUB_TOKEN` and `JOB_HMAC_KEY`.
 - Only `import type`, `export type`, or `{ type A }` imports may point into `src/**`. No side-effect, dynamic or `require` imports.
-- Enforced in CI with `check-imports.ts` (example 03, SEC-T20). If the build adds path aliases, extend the check or ban aliases in Functions.
+- Enforced in CI with `check-imports.ts` (example 03, SEC-03). If the build adds path aliases, extend the check or ban aliases in Functions.
 
 ## 6. Environment variables and secrets **(Free plan: every variable is visible to builds and Functions)**
 | Variable | Class | Used by |
@@ -152,21 +163,21 @@ DENY  = [
   - Job caps (≤ 2 running, ≤ 10/day, 5/min) are ETag-claimed.
   - App-level Approve limit: 5 per 5 minutes.
 - My corrections to the rationale:
-  - The Auth server source puts no limiter on `GET /user` (only on `PUT`). Whether hosted Supabase limits it is to verify (SEC-T07). It doesn't change the choice.
+  - The Auth server source puts no limiter on `GET /user` (only on `PUT`). Whether hosted Supabase limits it is to verify (SEC-01). It doesn't change the choice.
   - Forged tokens never reach `getUser()` anyway: it runs only at Approve, after local verification and the `super_admin` read.
 - Sign-in limits are Supabase's: 30 sign-ins or sign-ups per 5 min per IP, and 150 token requests per 5 min per IP. They replace our lockout.
 
 ## 9. Redirects and email links (D-007)
 - **Supabase Redirect URLs:** exactly `https://<prod>/auth/callback` and `https://<prod>/auth/confirm`. Site URL = the production origin.
   - Localhost is allowed only in a separate development project, or removed before launch.
-  - **No wildcard of any kind, and no Deploy Preview entry.** Juno's `lint-allowlist.ts` must pass on the exported list (SEC-T10).
+  - **No wildcard of any kind, and no Deploy Preview entry.** Juno's `lint-allowlist.ts` must pass on the exported list (AUTH-RED-04).
 - **Answer to Ellis:** yes, `https://**--<site>.netlify.app/**` is an **open redirect to any host**. Supabase matches the glob against the whole URL, and `**` crosses `.` and `/`. With the real matcher, `https://evil.example/x--<site>.netlify.app/` matches (server facts §4). A single `*` stays inside one label but still admits every branch-deploy host.
 - Supabase accepts **any path** on the Site URL's own host, whatever the exact entries say (server facts §4). So:
   - no page on our origin may redirect to a URL taken from input;
   - `next` values go through `safeNext` (same-origin paths only);
   - `/auth/*` sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
-- `flowType: 'pkce'` is set explicitly and unit-tested (SEC-T25). Email confirmation and reset are code-first (`verifyOtp`).
-- The service worker never touches `*.supabase.co`, `/api/*`, or `/auth/*` URLs with `code` or `token_hash` (Pip, SEC-T26).
+- `flowType: 'pkce'` is set explicitly and unit-tested (SEC-05). Email confirmation and reset are code-first (`verifyOtp`).
+- The service worker never touches `*.supabase.co`, `/api/*`, or `/auth/*` URLs with `code` or `token_hash` (Pip, AUTH-SW-01).
 - Callback error text (`error_description`) is shown only as our own copy, never as HTML.
 
 ## 10. Same-origin code and the lead's session (answer to Otto's question b)
@@ -179,7 +190,7 @@ DENY  = [
 - **Is the narrowed allow-list plus CSP enough?** It is enough for the design phase. It is **not** enough on its own for enabling commits:
   - CSP can't stop a top-level navigation that carries the token away.
   - The narrowed list keeps the console's own code out of agents' reach, but not the public app's code, and the public app shares the origin.
-- **Recommendation (High, T11):**
+- **Recommendation (High, TH-11):**
   - Serve the console from **its own origin**, for example a second Netlify project (or subdomain) built from the same repo that publishes only `console/**`, `src/console/**`, `src/auth/**` and types. Then nothing agent-editable ever runs where the lead's console session lives. OWASP: "Avoid hosting multiple applications on the same origin … use different subdomains instead."
   - Costs: another project's production deploys (15 credits each, but it changes only through git), one more Redirect URL, and the console isn't part of the installed PWA.
   - That is an architecture change: Needs → Ellis, then a lead decision.
@@ -189,7 +200,7 @@ DENY  = [
 
 ## 11. Preconditions before `CONSOLE_COMMITS_ENABLED` is first set to `"true"` (release gate)
 1. D-007 accepted by the lead (or the password-gate design built and reviewed instead).
-2. Every SEC test in `threat-model.md` marked **pre-commit** passes in CI, and the live checks SEC-T05, T06 and T09 have been run on the real project.
+2. Every test id mapped in `threat-model.md` §3 passes in CI, and doc 05 §1.7 live checks 1–3 plus SEC-01 and SEC-02 have been run (on a throwaway project, then the real JWKS check).
 3. The asymmetric ES256 signing key is active and the JWKS lists it. JWT expiry is 900 s. Confirm email is on. Custom SMTP is set up. No secret or legacy key is enabled. The Redirect URLs pass the lint.
 4. Decisions recorded: MFA for `super_admin` (§1.2) and the console origin (§10), each either done or accepted as a risk.
 5. Ward's go in `docs/security/reviews/`.
