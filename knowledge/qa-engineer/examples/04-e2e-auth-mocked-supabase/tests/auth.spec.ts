@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { test, expect, ANA, LEAD, PUBLISHABLE, STORAGE_KEY, SUPA, expectNoAxeViolations } from "./supabase-mock.ts";
+import { test, expect, ANA, LEAD, PUBLISHABLE, STORAGE_KEY, CODE, HASH, expectNoAxeViolations } from "./supabase-mock.ts";
 import copy from "../../../../ux-designer-apple-hig/examples/02-copy-deck-lint/copy.auth.en.json" with { type: "json" };
 
 // Copy comes from Wren's deck, so a reworded string fails here instead of drifting.
@@ -156,6 +156,188 @@ test.describe("sign-in screens (Supabase mocked, no live call)", () => {
   });
 });
 
+const NEW_PASSWORD = "a-long-enough-example-1"; // 23 characters, over the proposed minimum of 15
+const sheetCheckEmail = async (page: import("@playwright/test").Page, kind: "reset" | "signUp", who: string) => {
+  await openSheet(page);
+  if (kind === "reset") {
+    await page.getByRole("button", { name: c("auth.action.forgotPassword") }).click();
+    await email(page).fill(who);
+    await submit(page, "auth.action.sendLink").click();
+  } else {
+    await page.getByRole("button", { name: c("auth.action.createInstead") }).click();
+    await email(page).fill(who);
+    await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+    await submit(page, "auth.action.createAccount").click();
+  }
+  await expect(page.getByRole("heading", { name: c("auth.checkEmail.title") })).toBeFocused();
+};
+const code = (page: import("@playwright/test").Page) => page.getByLabel(c("auth.field.code"), { exact: true });
+const verifyCalls = (calls: { path: string; body: string | null }[]) => calls.filter((x) => x.path === "/auth/v1/verify").map((x) => JSON.parse(x.body!));
+
+test.describe("email codes: type the code where you started (verifyOtp, no PKCE)", () => {
+  test("AC-A10b: the code field is one-time-code, accepts paste, and a wrong code reads the same for any address", async ({ page, supabase }) => {
+    await sheetCheckEmail(page, "reset", ANA.email);
+    await expect(code(page)).toHaveAttribute("autocomplete", "one-time-code");
+    await expect(code(page)).toHaveAttribute("inputmode", "numeric");
+    await expect(page.getByText(c("auth.checkEmail.codeHint"))).toBeVisible();
+    expect(await page.locator('input[autocomplete="off"]').count()).toBe(0);
+    await page.evaluate(() => navigator.clipboard.writeText("987 654"));
+    await code(page).focus();
+    await page.keyboard.press("Control+V");
+    await expect(code(page)).toHaveValue("987 654"); // a real paste; spaces are stripped when it is sent, not blocked
+    const alerts: string[] = [];
+    for (const [who, kind] of [[ANA.email, "reset"], ["nobody@example.test", "reset"], ["pat@example.test", "signUp"]] as const) {
+      supabase.behave.signup = "existing"; // sign-up for an address that already has an account: no code is ever valid
+      await page.getByRole("button", { name: c("auth.close") }).click();
+      await sheetCheckEmail(page, kind, who);
+      await code(page).fill(who === ANA.email ? "000000" : CODE); // a wrong code for a real account; the "right" code for an address never sent one
+      await submit(page, "auth.action.confirmCode").click();
+      await expect(code(page)).toBeFocused();                      // focus stays on the field
+      await expect(code(page)).toHaveAttribute("aria-invalid", "true");
+      const described = (await code(page).getAttribute("aria-describedby"))!;
+      expect(described).toContain("code-error");
+      await expect(page.locator("#code-error")).toContainText(c("auth.error.codeInvalid"));
+      alerts.push((await page.locator("#code-error").textContent())!);
+    }
+    expect(new Set(alerts).size).toBe(1);
+    expect(alerts[0]).not.toMatch(/no account|not found|doesn't exist|already/i);
+    expect(verifyCalls(supabase.calls).every((v) => v.token_hash === undefined)).toBe(true); // typed codes never send a token_hash
+  });
+
+  test("sign-up code: verifyOtp type email, signed in right there, link target is /auth/confirm", async ({ page, supabase, blocked }) => {
+    await sheetCheckEmail(page, "signUp", "pat@example.test");
+    const signup = supabase.calls.find((x) => x.path === "/auth/v1/signup")!;
+    expect(new URLSearchParams(signup.search).get("redirect_to")).toBe(`${new URL(page.url()).origin}/auth/confirm`);
+    await expect(page.getByText(c("auth.checkEmail.signUp", { email: "pat@example.test" }))).toBeVisible();
+    await expect(page.getByText(c("auth.checkEmail.nothing"))).toBeVisible();
+    await code(page).fill(CODE);
+    await submit(page, "auth.action.confirmCode").click();
+    await expect(page.locator("#page-status")).toHaveText(c("auth.account.signedInAs", { email: ANA.email }));
+    await expect(page.getByRole("dialog")).toBeHidden();
+    expect(verifyCalls(supabase.calls)).toEqual([{ email: "pat@example.test", token: CODE, type: "email", gotrue_meta_security: {} }]);
+    expect(supabase.calls.find((x) => x.path === "/auth/v1/verify")!.headers.apikey).toBe(PUBLISHABLE);
+    expect(blocked).toEqual([]);
+  });
+
+  test("reset code: verifyOtp type recovery, then the new-password form in the same sheet, then other sessions end", async ({ page, supabase }) => {
+    await sheetCheckEmail(page, "reset", ANA.email);
+    const recover = supabase.calls.find((x) => x.path === "/auth/v1/recover")!;
+    expect(new URLSearchParams(recover.search).get("redirect_to")).toBe(`${new URL(page.url()).origin}/auth/confirm`);
+    await expect(page.getByText(c("auth.checkEmail.reset", { email: ANA.email }))).toBeVisible();
+    await code(page).fill(CODE);
+    await submit(page, "auth.action.confirmCode").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.title") })).toBeFocused();
+    expect(verifyCalls(supabase.calls).map((v) => v.type)).toEqual(["recovery"]);
+    await expect(password(page, "auth.field.newPassword")).toHaveAttribute("autocomplete", "new-password");
+    await expect(page.getByText(c("auth.hint.passwordLength", { min: "15" }))).toBeVisible();
+    await password(page, "auth.field.newPassword").fill("too-short-1");
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.locator("#password-error")).toContainText(c("auth.error.passwordShort", { min: "15" }));
+    await expect(password(page, "auth.field.newPassword")).toBeFocused();
+    expect(supabase.calls.filter((x) => x.method === "PUT")).toEqual([]);   // nothing sent for a short password
+    await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
+    const put = supabase.calls.find((x) => x.method === "PUT" && x.path === "/auth/v1/user")!;
+    expect(JSON.parse(put.body!)).toEqual({ password: NEW_PASSWORD });
+    expect(put.headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search)).toEqual(["?scope=others"]);
+  });
+
+  test("new password: weak and same-as-old are field errors, not a success", async ({ page, supabase }) => {
+    for (const [mode, key] of [["weak", "auth.error.passwordWeak"], ["same", "auth.error.passwordSame"]] as const) {
+      supabase.behave.updatePassword = mode;
+      await sheetCheckEmail(page, "reset", ANA.email);
+      await code(page).fill(CODE);
+      await submit(page, "auth.action.confirmCode").click();
+      await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+      await submit(page, "auth.action.saveNewPassword").click();
+      await expect(page.locator("#password-error")).toContainText(c(key));
+      await expect(password(page, "auth.field.newPassword")).toBeFocused();
+      await page.getByRole("button", { name: c("auth.close") }).click();
+    }
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout")).toEqual([]);
+  });
+
+  test("Send again repeats the request and says so", async ({ page, supabase }) => {
+    await sheetCheckEmail(page, "reset", ANA.email);
+    await page.getByRole("button", { name: c("auth.action.sendAgain") }).click();
+    await expect(page.locator("#status")).toHaveText(c("auth.checkEmail.resent"));
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/recover")).toHaveLength(2);
+  });
+});
+
+test.describe("email links: /auth/confirm is the one landing for every email link (verifyOtp, behind a tap)", () => {
+  test("AC-A10: a good sign-up link verifies nothing until Continue, then says to sign in; the token is gone from the URL", async ({ page, supabase, blocked }) => {
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await expect(page.getByRole("heading", { name: c("auth.confirm.title") })).toBeFocused();
+    await expect(page.getByText(c("auth.confirm.body"))).toBeVisible();
+    expect(page.url()).not.toContain("token_hash");
+    expect(supabase.calls).toEqual([]);                                  // a mail scanner opening the link verifies nothing
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await expect(page.getByRole("heading", { name: c("auth.confirmed.title") })).toBeFocused();
+    await expect(page.getByText(c("auth.confirmed.linkBody"))).toBeVisible();
+    await expect(page.getByRole("link", { name: c("auth.action.signIn"), exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: c("auth.action.backToForecast") })).toBeVisible();
+    expect(verifyCalls(supabase.calls)).toEqual([{ token_hash: HASH.email, type: "email", gotrue_meta_security: {} }]);
+    expect(supabase.calls.some((x) => x.path === "/auth/v1/token")).toBe(false); // no PKCE exchange: it needs no verifier
+    expect(blocked).toEqual([]);
+  });
+
+  test("a recovery link: Continue, set a new password, other sessions end, done", async ({ page, supabase }) => {
+    await page.goto(`/auth/confirm?token_hash=${HASH.recovery}&type=recovery`);
+    await expect(page.getByRole("heading", { name: c("auth.forgot.title") })).toBeFocused();
+    expect(supabase.calls).toEqual([]);
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.title") })).toBeFocused();
+    await expect(password(page, "auth.field.newPassword")).toHaveAttribute("autocomplete", "new-password");
+    await page.evaluate(() => navigator.clipboard.writeText("pasted-from-a-password-manager"));
+    await password(page, "auth.field.newPassword").focus();
+    await page.keyboard.press("Control+V");                              // SC 3.3.8 on the page too
+    await expect(password(page, "auth.field.newPassword")).toHaveValue("pasted-from-a-password-manager");
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
+    expect(verifyCalls(supabase.calls)).toEqual([{ token_hash: HASH.recovery, type: "recovery", gotrue_meta_security: {} }]);
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search)).toEqual(["?scope=others"]);
+  });
+
+  test("AC-A10: a used link, a missing token and a type we never sent all show the expired screen and strip the URL", async ({ page, supabase }) => {
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await expect(page.getByRole("heading", { name: c("auth.confirmed.title") })).toBeVisible();
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);   // the same link a second time
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await expect(page.getByRole("heading", { name: c("auth.link.expired.title") })).toBeFocused();
+    await expect(page.getByRole("link", { name: c("auth.action.getNewLink") })).toBeVisible();
+    expect(page.url()).not.toContain("token_hash");
+    const before = verifyCalls(supabase.calls).length;
+    for (const query of ["", "?token_hash=abc", "?type=email", "?token_hash=abc&type=magiclink", "?token_hash=abc&type=signup"]) {
+      await page.goto(`/auth/confirm${query}`);
+      await expect(page.getByRole("heading", { name: c("auth.link.expired.title") })).toBeFocused();
+      expect(page.url()).not.toContain("token_hash");
+    }
+    expect(verifyCalls(supabase.calls)).toHaveLength(before);                  // nothing was verified for a link we would not have sent
+  });
+
+  test("Get a new link opens the matching request in the app, and unavailable fails closed with the same screen as everywhere", async ({ page, supabase }) => {
+    await page.goto("/auth/confirm?token_hash=old&type=recovery");
+    await page.getByRole("link", { name: c("auth.action.getNewLink") }).click();
+    await expect(page.getByRole("heading", { name: c("auth.forgot.title") })).toBeFocused(); // the reset request, in the sheet
+    expect(page.url()).not.toContain("auth=");
+    supabase.behave.supabaseDown = true;
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await expect(page.getByRole("heading", { name: c("auth.unavailable.title") })).toBeFocused();
+  });
+
+  test("/auth/callback is the Google return only: a token_hash there verifies nothing and is stripped", async ({ page, supabase }) => {
+    await page.goto(`/auth/callback?token_hash=${HASH.email}&type=email`);
+    await expect(page.getByRole("heading", { name: c("auth.link.expired.title") })).toBeFocused();
+    expect(page.url()).not.toContain("token_hash");
+    expect(supabase.calls).toEqual([]);
+  });
+});
+
 test.describe("Continue with Google (PKCE, top-level redirect)", () => {
   test("AC-A11: exact label, the G is hidden from screen readers, hit area at least 44 px, as wide as Sign in", async ({ page }) => {
     await openSheet(page);
@@ -274,6 +456,21 @@ for (const colorScheme of ["light", "dark"] as const) {
     await submit(page, "auth.action.sendLink").click();
     await expect(page.getByRole("heading", { name: c("auth.checkEmail.title") })).toBeFocused();
     await expectNoAxeViolations(page, "check your email");
+    await code(page).fill("000000");
+    await submit(page, "auth.action.confirmCode").click();
+    await expect(page.locator("#code-error")).toContainText(c("auth.error.codeInvalid"));
+    await expectNoAxeViolations(page, "check your email, wrong code");
+    await code(page).fill(CODE);
+    await submit(page, "auth.action.confirmCode").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.title") })).toBeFocused();
+    await expectNoAxeViolations(page, "set a new password");
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.locator("#password-error")).toContainText(c("auth.error.passwordRequired"));
+    await expectNoAxeViolations(page, "set a new password, field error");
+    await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
+    await expectNoAxeViolations(page, "password updated");
     await page.getByRole("button", { name: c("auth.close") }).click();
     supabase.behave.supabaseDown = true;
     await page.getByRole("button", { name: "Account" }).click();
@@ -301,5 +498,38 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/auth/callback?code=valid-code");
     await expect(page.getByRole("heading", { name: c("auth.link.otherBrowser.title") })).toBeVisible();
     await expectNoAxeViolations(page, "callback, other browser");
+  });
+
+  test(`axe: /auth/confirm states, ${colorScheme}`, async ({ page, supabase }) => {
+    await page.emulateMedia({ colorScheme });
+    const cont = () => page.getByRole("button", { name: c("auth.action.continue"), exact: true });
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await expect(page.getByRole("heading", { name: c("auth.confirm.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, ready (email)");
+    await cont().click();
+    await expect(page.getByRole("heading", { name: c("auth.confirmed.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, confirmed");
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await cont().click();
+    await expect(page.getByRole("heading", { name: c("auth.link.expired.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, used or expired");
+    await page.goto(`/auth/confirm?token_hash=${HASH.recovery}&type=recovery`);
+    await expect(page.getByRole("heading", { name: c("auth.forgot.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, ready (recovery)");
+    await cont().click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, new password");
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.locator("#password-error")).toContainText(c("auth.error.passwordRequired"));
+    await expectNoAxeViolations(page, "confirm, new password, field error");
+    await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, password updated");
+    supabase.behave.supabaseDown = true;
+    await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);
+    await cont().click();
+    await expect(page.getByRole("heading", { name: c("auth.unavailable.title") })).toBeVisible();
+    await expectNoAxeViolations(page, "confirm, unavailable");
   });
 }

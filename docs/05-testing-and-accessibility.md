@@ -3,7 +3,7 @@
 > Audience: the QA agent, the accessibility agent and every builder agent (each PR ships with tests).
 > Researched 2026-12-10 from W3C WAI (WCAG 2.2), MDN, Chrome/Lighthouse release notes and the Netlify, Open-Meteo and Claude docs referenced in the other files. Auth test plan added 2026-12-11 (§1.3–§1.5, §2.2) for the Supabase Auth design.
 >
-> **Status of the auth parts:** [D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) (Supabase Auth replaces the console password gate) is **Proposed, not accepted**. §1.3–§1.5 and §2.2 are the test plan for that design and nothing is built yet. Until the lead accepts D-007, the accepted gate is the password gate in [doc 04 §5.2.1](04-agent-console.md), and its tests are listed in §1.2 under "Password gate". Test ids (`AUTH-…`) are Tess's; the threat model in `docs/security/` (Ward) cites them.
+> **Status of the auth parts:** [D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) (Supabase Auth replaces the console password gate) is **Proposed, not accepted**. §1.3–§1.5 and §2.2 are the test plan for that design and nothing is built yet. Until the lead accepts D-007, the accepted gate is the password gate in [doc 04 §5.2.1](04-agent-console.md), and its tests are listed in §1.2 under "Password gate". Test ids (`AUTH-…`) are Tess's; the threat model in `docs/security/` (Ward) cites them and adds its own `SEC-01..SEC-20`, which §1.9 maps onto the `AUTH-*` ids. Updated 2026-12-14: code-first email flow and the two canonical routes (`/auth/callback` = Google only, `/auth/confirm` = every email link), `SEC-*` mapping, the AUTH-SCAN-06 decision, `REAUTH_WINDOW_S`, no wildcard and no localhost in the Redirect URLs.
 
 ## 1. Test strategy (pyramid)
 
@@ -37,7 +37,7 @@ Playwright notes: run with `--trace off` by default (turn on traces only to debu
 
 General (every design):
 - Proposals that touch `netlify/functions/x.mts`, `../etc`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, backslash and NUL paths, 11 files or a 201 KB file → rejected at proposal time **and** at approve time (also when the stored proposal is tampered with directly in Blobs). If D-007 is accepted, the list also holds `console/**`, `src/console/**`, `src/auth/**`, `src/pwa/**`, `supabase/**`, `docs/decisions.md` and `docs/security/**` (doc 04 §5.4; the security expert's list is final).
-- Content containing `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `process.env` inside `src/**`, **`sb_secret_…`, or a JWT whose payload has `"role":"service_role"`** → rejected.
+- Content containing `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `process.env` inside `src/**`, **`sb_secret_…`, or a JWT whose payload has `"role":"service_role"`** → rejected. Content naming `sb-<ref>-auth-token` or `…-code-verifier` outside `src/auth/**` → rejected (`SEC-12`).
 - Approve twice concurrently → exactly one commit.
 - Background job retried by Netlify → does not run twice (conditional write).
 - Build output scan of `dist/` (§1.3, `AUTH-SCAN-*`): our own scan, because Netlify secret scanning is not on the Free plan (D-004).
@@ -79,6 +79,8 @@ Routes (doc 04 §5.2 route table): `GET /api/agents`, `POST /api/chat`, `POST /a
 | AUTH-API-20 | Old password-gate material: a `bd_session` cookie, no bearer header | 401 | the cookie is ignored |
 | AUTH-API-21 | Every response, success or failure | `Cache-Control: no-store`; no `Access-Control-Allow-Origin`; a `OPTIONS` preflight gets no CORS headers | failure bodies carry only the code, no upstream text |
 | AUTH-API-22 | The Agents page contract: `GET /api/agents` as a `user` | 403 and the body holds **no** agent name, prompt or role | |
+| AUTH-API-23 | Credentials in the URL: `?access_token=`, `refresh_token`, `token`, `jwt`, `apikey`, `code` or `token_hash` on any route; `OPTIONS` on any route | 400 for the query case; `OPTIONS` 405 with no `Access-Control-Allow-*` | zero outbound calls (= `SEC-06`, extends `AUTH-API-21`) |
+| AUTH-API-24 | Negative role cache (deny-only, ≤ 60 s): a `user` hammering a route | at most 1 Data API read per 60 s per instance; a promotion takes effect within 60 s; `AUTH-API-15` (demotion on the next request) still passes with the cache on | (= `SEC-07`) |
 | AUTH-API-90 | Canary: in the pinned `supabase-js`, `getClaims()` (a) accepts a wrong `iss` and `aud` and (b) sends an HS256 token to `GET /auth/v1/user` | passes while the facts hold | when it fails after an upgrade, re-read auth.md §5 before changing the guard |
 
 The route-specific 2xx for AUTH-API-14: `/api/agents` 200 with the list, `/api/chat` an SSE stream that starts, `/api/jobs` 202, `/api/jobs/{id}` 200, `/api/proposals/{id}` 200, reject 200, approve see `AUTH-APR`. `/api/chat` is guarded once, at stream start, so a stream already started is not cut when the token expires (test: expiry mid-stream does not abort; the next request gets 401).
@@ -102,7 +104,7 @@ The route-specific 2xx for AUTH-API-14: `/api/agents` 200 with the list, `/api/c
 |---|---|---|---|
 | AUTH-APR-01 | `super_admin` token, session removed at the Auth server (`GET /auth/v1/user` answers an error such as `session_not_found`) | **401** | **zero GitHub calls**. The real Auth server's answer is **to verify** by hand (§1.7); this test only proves we obey it |
 | AUTH-APR-02 | Auth server unreachable | 503 | zero GitHub calls |
-| AUTH-APR-03 | Last sign-in older than the re-auth window | **401 `reauth_required`**; the proposal stays `pending` | boundary test at window and window + 1 s with a fake clock. The method and window are Ward's (`docs/security/`, T6); the test reads the window from the same constant |
+| AUTH-APR-03 | Last sign-in older than the re-auth window: `REAUTH_WINDOW_S = 600` s (`docs/security/console-rules.md`) | **401 `reauth_required`**; the proposal stays `pending` | boundary test at 600 s (accepted) and 601 s (refused) with a fake clock. The test **imports** `REAUTH_WINDOW_S`, `REAUTH_METHODS` and `SKEW_S` from `netlify/functions/_lib/supabase-auth.ts` (today: `knowledge/security-expert/examples/01-approve-gate/approve-gate.ts`), and one extra case pins the value 600, so changing the window is a visible diff that Ward reviews |
 | AUTH-APR-04 | `amr` timestamps: the newest entry counts (a refreshed token keeps the old sign-in time) | follows AUTH-APR-03 | whether `amr` timestamps stay fixed across refreshes is **to verify** (§1.7) |
 | AUTH-APR-05 | Deploy context `deploy-preview`, `branch-deploy`, `dev` or missing | refused | zero GitHub calls and zero Auth-server calls |
 | AUTH-APR-06 | `CONSOLE_COMMITS_ENABLED` unset, `"false"`, `"1"`, `"TRUE"` | refused | only the exact string `"true"` passes; zero GitHub calls |
@@ -113,6 +115,11 @@ The route-specific 2xx for AUTH-API-14: `/api/agents` 200 with the list, `/api/c
 | AUTH-APR-11 | Allow-list and secret scan re-run at approve time, with the stored proposal tampered in Blobs | refused | list in §1.2 |
 | AUTH-APR-12 | Two concurrent approves | exactly **one** commit | |
 | AUTH-APR-13 | A GitHub or Auth-server error never echoes upstream text or a token in the response or logs | | |
+| AUTH-APR-14 | `session_id` missing, malformed or the nil UUID | 401 | zero Auth-server and GitHub calls (= `SEC-08`) |
+| AUTH-APR-15 | `getUser` returns another user's `id`, or answers 429 | 401 / 503 | zero GitHub calls (= `SEC-14`) |
+| AUTH-APR-16 | Re-auth ignores `token_refresh`, `recovery`, `otp`, `magiclink`, `email/signup` and a legacy string-only `amr`; a timestamp more than `SKEW_S` = 30 s in the future gives `reauth_required`; a fresh TOTP step-up passes | as stated | (= `SEC-09`) |
+| AUTH-APR-17 | MFA required (if the lead decides): `aal1` at Approve | 401 `mfa_required` | (= `SEC-10`) |
+| AUTH-APR-18 | The diff hash shown in the review screen equals the one sent with Approve and the server's recomputation | equal | E2E (= `SEC-20`) |
 
 #### AUTH-JOB: the background job identity
 
@@ -144,10 +151,11 @@ Runs on a fixture directory and, once, on a real `npm run build` in which a secr
 | AUTH-SCAN-03 | `sk-ant-…`, `github_pat_…`, `ghp_…`, `BEGIN PRIVATE KEY` | fail |
 | AUTH-SCAN-04 | The **value** of `JOB_HMAC_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `ANTHROPIC_API_KEY` when set in the build environment (minimum length to avoid noise) | fail |
 | AUTH-SCAN-05 | `sb_publishable_EXAMPLE…` and `https://<ref>.supabase.co` | **pass** (public by design) |
-| AUTH-SCAN-06 | A legacy `anon` JWT | open: public by design, but the lead disables legacy keys (auth.md §14). Ward decides pass or fail; the test records the decision |
+| AUTH-SCAN-06 | A legacy `anon` JWT (payload `"role":"anon"`) | **pass**. **Decided (Ward, `docs/security/threat-model.md`):** it is the legacy publishable key, not a secret, so failing on it would be a false alarm. The risk of it being *used* is caught by `AUTH-ENV-04` (a publishable key that does not start `sb_publishable_` gives 500) and by the lead disabling legacy keys (`SEC-18`). A `service_role` JWT still fails (`AUTH-SCAN-02`); the two fixtures sit side by side so one cannot be loosened without the other failing |
 | AUTH-SCAN-07 | The scan reads the built `dist/`, not `src/`, and exits non-zero so the Netlify build fails | |
 | AUTH-SCAN-08 | The failure message names the file and the pattern, never the secret value | |
 | AUTH-SCAN-09 | A clean build passes (no false positive on the real `dist/`) | |
+| AUTH-SCAN-10 | Any `VITE_*` value other than the public pair (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`) in the build environment or in `dist/` | **fail** (= `SEC-11`) |
 
 #### AUTH-RED and AUTH-SW
 
@@ -156,9 +164,14 @@ Runs on a fixture directory and, once, on a real `npm run build` in which a secr
 | AUTH-RED-01 | `redirectTo` / `emailRedirectTo` built by our code | exactly `<origin>/auth/callback` or `<origin>/auth/confirm`; no query, no fragment |
 | AUTH-RED-02 | Attempts: other host, suffix trick (`https://site.example.evil.example`), `@` userinfo, `http:`, backslashes, tab, CR/LF, `javascript:`, `//evil`, a 3 000-character URL | rejected |
 | AUTH-RED-03 | `next` / return-to: `https://evil.example`, `//evil.example`, `/\evil.example`, `/%2f%2fevil.example`, `/%5cevil.example`, `javascript:` | falls back to `/`; same-origin paths such as `/console/` are kept |
-| AUTH-RED-04 | The allow-list text the lead pastes into Supabase (kept in the repo as a lint input) | has no `**`, no preview wildcard, no `http:` except localhost, no foreign origin |
+| AUTH-RED-04 | The allow-list text the lead pastes into Supabase (kept in the repo as a lint input) | **every wildcard is refused**: no `**`, no single `*`, no `?`, no preview or `netlify.app` pattern. **No localhost exception**: no `http:` entry at all and no `localhost` or `127.0.0.1` host; only exact `https://<production-origin>/auth/callback` and `/auth/confirm`. No foreign origin. Localhost belongs only in a **separate development Supabase project**, never in the production list (Ellis, `docs/architecture/auth.md` §7: a `**` host pattern is a verified open redirect, `SEC-02`). A fixture with each forbidden form fails the lint |
+| AUTH-RED-05 | Email-link and Google targets stay apart | `emailRedirectTo` and `resetPasswordForEmail(…, { redirectTo })` are exactly `<origin>/auth/confirm`; `signInWithOAuth` is exactly `<origin>/auth/callback`. A `token_hash` at `/auth/callback` verifies nothing and is stripped (example 04) |
 | AUTH-SW-01 | The service worker never answers or caches `*.supabase.co`, `accounts.google.com`, `/api/*`, non-GET requests, or a URL with `code`, `token_hash`, `access_token`, `refresh_token`, `error_description` | model: `knowledge/mobile-pwa-expert/examples/03-auth-safe-service-worker`; the same assertions run against the real `public/sw.js` |
 | AUTH-SW-02 | After sign-in, Cache Storage holds only the shell and Open-Meteo caches | |
+| AUTH-CI-01 | `netlify/functions/**` imports only types from `src/**`; a fixture with a runtime import fails the check | pass on the repo, fail on the fixture (= `SEC-03`; model: security example 03 `check-imports.ts`) |
+| AUTH-CI-02 | `GITHUB_TOKEN` is read only in `proposals.mts`, `GITHUB_READ_TOKEN` only in `agent-run.mts`, `JOB_HMAC_KEY` only in `jobs.mts` and `agent-run.mts` (grep test) | as stated (= `SEC-04`) |
+| AUTH-CI-03 | The `src/auth` client is created with `flowType: 'pkce'` and explicit `persistSession`, `autoRefreshToken`, `detectSessionInUrl` | the unit test reads the options (= `SEC-05`) |
+| AUTH-LOG-01 | The logger redacts `authorization`, `apikey`, `cookie` and any JWT-shaped string | unit test (= `SEC-16`; with `AUTH-ENV-07`, `AUTH-APR-13`) |
 
 The route names are one open point: Ellis's design (auth.md §7, D-007) says `/auth/callback` and `/auth/confirm`; Wren's flows say `/auth/new-password` and the redirect example in `knowledge/supabase-auth-engineer` says `/auth/reset`. These tests use Ellis's names and move when the three agree.
 
