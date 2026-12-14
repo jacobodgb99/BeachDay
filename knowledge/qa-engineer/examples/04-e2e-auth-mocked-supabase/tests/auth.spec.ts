@@ -239,7 +239,7 @@ test.describe("email codes: type the code where you started (verifyOtp, no PKCE)
     await submit(page, "auth.action.saveNewPassword").click();
     await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
     const put = supabase.calls.find((x) => x.method === "PUT" && x.path === "/auth/v1/user")!;
-    expect(JSON.parse(put.body!)).toEqual({ password: NEW_PASSWORD });
+    expect(JSON.parse(put.body!).password).toBe(NEW_PASSWORD); // supabase-js also adds code_challenge: null here; only the password matters
     expect(put.headers.authorization).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
     expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search)).toEqual(["?scope=others"]);
   });
@@ -255,6 +255,7 @@ test.describe("email codes: type the code where you started (verifyOtp, no PKCE)
       await expect(page.locator("#password-error")).toContainText(c(key));
       await expect(password(page, "auth.field.newPassword")).toBeFocused();
       await page.getByRole("button", { name: c("auth.close") }).click();
+      await page.evaluate((k) => localStorage.removeItem(k), STORAGE_KEY); // the code just signed this browser in; start signed out again
     }
     expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout")).toEqual([]);
   });
@@ -321,6 +322,7 @@ test.describe("email links: /auth/confirm is the one landing for every email lin
 
   test("Get a new link opens the matching request in the app, and unavailable fails closed with the same screen as everywhere", async ({ page, supabase }) => {
     await page.goto("/auth/confirm?token_hash=old&type=recovery");
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click(); // a link we never sent: refused only after the tap
     await page.getByRole("link", { name: c("auth.action.getNewLink") }).click();
     await expect(page.getByRole("heading", { name: c("auth.forgot.title") })).toBeFocused(); // the reset request, in the sheet
     expect(page.url()).not.toContain("auth=");
@@ -472,6 +474,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
     await expectNoAxeViolations(page, "password updated");
     await page.getByRole("button", { name: c("auth.close") }).click();
+    await page.evaluate((k) => localStorage.removeItem(k), STORAGE_KEY); // the code just signed this browser in; start signed out again
     supabase.behave.supabaseDown = true;
     await page.getByRole("button", { name: "Account" }).click();
     await page.getByRole("button", { name: c("auth.action.forgotPassword") }).click();

@@ -9,9 +9,9 @@ Sources: Playwright mocking <https://playwright.dev/docs/mock>, Playwright authe
 ## Files
 - `build.mjs`: bundles supabase-js into `node_modules/.vendor/supabase.js` (git-ignored, about 220 KB). Run by the webServer command.
 - `server.mjs`: static server. `BROKEN=paste|autocomplete|1` injects the classic 3.3.8 mistakes.
-- `site/`: stand-in for `src/auth` plus screens (`app.js` account sheet, `agents.js`, `callback.js`). It uses `flowType: 'pkce'` and `textContent` only.
+- `site/`: stand-in for `src/auth` plus screens (`app.js` account sheet with the code form, `agents.js`, `callback.js`, `confirm.js`). It uses `flowType: 'pkce'` and `textContent` only. **Routes follow `docs/architecture/auth.md` §7:** `/auth/callback` is the Google (PKCE) return only; `/auth/confirm?token_hash=…&type=email|recovery` is every email link and verifies with `verifyOtp({ token_hash, type })` only after a Continue tap. Emails are **code-first**: the 6-digit code is typed in the sheet (`autocomplete="one-time-code"`, `verifyOtp({ email, token, type })`).
 - `tests/supabase-mock.ts`: the fixture (Supabase routes, `/api/agents` route, catch-all abort, pinned clock, axe helper).
-- `tests/auth.spec.ts`: 21 test runs: 17 behaviour tests plus 2 axe tests that each run in light and dark.
+- `tests/auth.spec.ts`: 33 test runs: 27 behaviour tests plus 3 axe tests (sheet states, signed-in and Agents states, `/auth/confirm` states) that each run in light and dark.
 
 ## Run
 From `knowledge/`:
@@ -19,7 +19,13 @@ From `knowledge/`:
 npx playwright test -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts --trace off
 BROKEN=1 npx playwright test -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts --trace off   # must FAIL (exit 1)
 ```
-Result when written (2026-12-11, Playwright 1.63, Chromium, Pixel 7 profile): **21 passed**; with `BROKEN=1`: **1 failed, 20 passed**, exit 1 (the AC-A2 paste and autocomplete test). WebKit (the iPhone project) is not run: the container has no WebKit.
+Result (2026-12-14, after Wren's code-first copy deck of 89 keys, Playwright 1.63, Chromium, Pixel 7 profile): **33 passed**; with `BROKEN=1`: **4 failed, 29 passed**, exit 1 (AC-A2, AC-A10b, and the two tests that paste into the new-password field, one in the sheet and one on `/auth/confirm`). Earlier, on 2026-12-11, the first version had 21 runs and `BROKEN=1` failed 1. WebKit (the iPhone project) is not run: the container has no WebKit.
+
+Suggested rows for `knowledge/run-all-examples.sh` (Kit owns the runner):
+```
+run "qa 04 e2e auth, supabase mocked"        ok   . $PW -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts
+run "qa 04 broken 3.3.8 must fail"           fail . env BROKEN=1 $PW -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts
+```
 
 ## Mutation checks (each one broke the stand-in on purpose; the named test failed, then the file was restored)
 | Mutation | Test that failed |
@@ -31,12 +37,24 @@ Result when written (2026-12-11, Playwright 1.63, Chromium, Pixel 7 profile): **
 | "Sign out" uses scope `global` | "log out sends scope local" |
 | A per-address email limit shown as an error | AC-A3 |
 | `/auth/callback` leaves `?code=` in the URL | AC-A10 and the PKCE test |
+| Sign-up `emailRedirectTo` points at `/auth/callback` instead of `/auth/confirm` | "sign-up code" |
+| `/auth/confirm` calls `verifyOtp` on page load instead of after Continue | AC-A10 (good sign-up link) |
+| The new-password step drops `signOut({ scope: 'others' })` | "a recovery link" |
+| A wrong code shows a different message for one address | AC-A10b |
+| The code field gets `autocomplete="off"` | AC-A10b |
 | Sign-in alert says a different thing for `invalid_credentials` | AC-A4 |
 
 A first attempt at the AC-A3 mutation **survived** (only the app's condition was changed, and a second guard in `classify()` still hid the error). It only failed once both were changed. Lesson: a mutation that survives may mean the code has two guards, not that the test is weak. Check which.
 
+## Not covered here
+- The 60-second resend cool-down (the stand-in's **Send again** only repeats the request and says "Sent again."). Build phase.
+- AC-A5 (focus trap, Esc, focus back to Account) lives in `ux-designer-apple-hig/examples/03-targets-focus-and-sheet`, and AC-A9 (expired refresh token) in the build phase.
+- `verifyOtp` with a `token_hash` stores a session in the browser that verifies it (supabase-js), while Wren's copy says "sign in". The test does not assert on that session; it is on the live-check list (doc 05 §1.7 check 11). Whether `/auth/confirm` should call `signOut({ scope: 'local' })` afterwards is Ellis's and Wren's call.
+- The page removes `token_hash` from the address bar on load, so a reload shows the expired screen. Stand-in choice; Wren's text says "once handled".
+
 ## What the mocks assume (not recorded from a live project)
 - Request shapes (`POST /auth/v1/token?grant_type=password`, `…/recover`, `…/signup`, `…/logout?scope=…`, `GET …/authorize`, `POST …/token?grant_type=pkce` with `auth_code` and `code_verifier`) were read off the supabase-js and auth-js 2.120.0 behaviour in the browser, not from a live project.
+- `POST /auth/v1/verify` answers 403 `otp_expired` for a wrong, expired or reused code or hash (Wren's table says `otp_expired`; the status code is a guess), and a typed code only works for an address that was sent one (reset: accounts only; sign-up: new addresses only), so a test cannot tell the cases apart from the screen. `PUT /auth/v1/user` also carries `code_challenge: null` in the body (supabase-js, PKCE client); only `password` is asserted.
 - Error bodies use the fields auth-js parses (`code`, `error_code`, `msg`). **Record one real response of each kind from a throwaway project by hand** before relying on the exact shape (same rule as the Open-Meteo fixtures).
 - What `signUp` returns for an address that already has an account is not documented on the pages read (Wren's verify list). The mock's `existing` mode is a guess; the test only proves **our screen** is identical for both.
 

@@ -36,7 +36,7 @@ Playwright notes: run with `--trace off` by default (turn on traces only to debu
 ### 1.2 Security tests (must exist before the commit path is enabled)
 
 General (every design):
-- Proposals that touch `netlify/functions/x.mts`, `../etc`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, backslash and NUL paths, 11 files or a 201 KB file → rejected at proposal time **and** at approve time (also when the stored proposal is tampered with directly in Blobs). If D-007 is accepted, the list also holds `console/**`, `src/console/**`, `src/auth/**`, `src/pwa/**`, `supabase/**`, `docs/decisions.md` and `docs/security/**` (doc 04 §5.4; the security expert's list is final).
+- Proposals that touch `netlify/functions/x.mts`, `../etc`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, backslash and NUL paths, 11 files or a 201 KB file → rejected at proposal time **and** at approve time (also when the stored proposal is tampered with directly in Blobs). If D-007 is accepted, the list also holds `console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**` and `tests/security/**`, at proposal **and** approve time (`SEC-13`; doc 04 §5.4; the security expert's list in `docs/security/console-rules.md` is final).
 - Content containing `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `process.env` inside `src/**`, **`sb_secret_…`, or a JWT whose payload has `"role":"service_role"`** → rejected. Content naming `sb-<ref>-auth-token` or `…-code-verifier` outside `src/auth/**` → rejected (`SEC-12`).
 - Approve twice concurrently → exactly one commit.
 - Background job retried by Netlify → does not run twice (conditional write).
@@ -75,7 +75,7 @@ Routes (doc 04 §5.2 route table): `GET /api/agents`, `POST /api/chat`, `POST /a
 | AUTH-API-16 | Data API unreachable, 5xx, or a non-JSON body | **503** | never 200 |
 | AUTH-API-17 | Data API answers 401 (key revoked after the local check) | 401 | |
 | AUTH-API-18 | JWKS empty or unreachable (asymmetric signing keys not enabled, paused project) | 503 or 401, **never 2xx**; the exact code is the guard's (auth.md §5, §12) | guard fails closed |
-| AUTH-API-19 | State-changing method with a wrong or missing `Origin` (with and without a valid token) | **403** | the order is env guard, then Origin, then token (doc 04 §5.2). Confirm with Otto: a request that fails both gets 403 |
+| AUTH-API-19 | State-changing method (POST) with a wrong or missing `Origin`, with and without a valid token. **The test sends no `Sec-Fetch-Site` header** (Node's `Request` adds none), because `Sec-Fetch-Site: same-origin` wins and skips the Origin check | **403** (also with **no token**, because the Origin step runs before the token step) | order: env guard, request guard (method, `x-job-mac`, URL credentials, `Sec-Fetch-Site` / `Origin`, bearer header), token, role (doc 04 §5.2). Extra cases: `Sec-Fetch-Site: cross-site` and `same-site` → 403 whatever the `Origin`; `same-origin` with a wrong `Origin` → not Origin-checked (passes to the token step); a **GET** with a bad `Origin` and no token → **401** (GET is not Origin-checked); precedence: bad env → **500** `misconfigured`, `x-job-mac` on a browser route → **403** `job_mac_not_accepted`, a token in the URL → **400**, each answered **before** the Origin check even when the Origin is also wrong |
 | AUTH-API-20 | Old password-gate material: a `bd_session` cookie, no bearer header | 401 | the cookie is ignored |
 | AUTH-API-21 | Every response, success or failure | `Cache-Control: no-store`; no `Access-Control-Allow-Origin`; a `OPTIONS` preflight gets no CORS headers | failure bodies carry only the code, no upstream text |
 | AUTH-API-22 | The Agents page contract: `GET /api/agents` as a `user` | 403 and the body holds **no** agent name, prompt or role | |
@@ -102,24 +102,25 @@ The route-specific 2xx for AUTH-API-14: `/api/agents` 200 with the list, `/api/c
 
 | Id | Case | Expected | Also assert |
 |---|---|---|---|
-| AUTH-APR-01 | `super_admin` token, session removed at the Auth server (`GET /auth/v1/user` answers an error such as `session_not_found`) | **401** | **zero GitHub calls**. The real Auth server's answer is **to verify** by hand (§1.7); this test only proves we obey it |
-| AUTH-APR-02 | Auth server unreachable | 503 | zero GitHub calls |
-| AUTH-APR-03 | Last sign-in older than the re-auth window: `REAUTH_WINDOW_S = 600` s (`docs/security/console-rules.md`) | **401 `reauth_required`**; the proposal stays `pending` | boundary test at 600 s (accepted) and 601 s (refused) with a fake clock. The test **imports** `REAUTH_WINDOW_S`, `REAUTH_METHODS` and `SKEW_S` from `netlify/functions/_lib/supabase-auth.ts` (today: `knowledge/security-expert/examples/01-approve-gate/approve-gate.ts`), and one extra case pins the value 600, so changing the window is a visible diff that Ward reviews |
+| AUTH-APR-01 | `super_admin` token, session removed at the Auth server (`GET /auth/v1/user` answers an error such as `session_not_found`) | **401** `invalid_token` | **zero GitHub calls**. The real Auth server's answer is **to verify** by hand (§1.7); this test only proves we obey it |
+| AUTH-APR-02 | Auth server unreachable, 429 or 5xx | **503** `auth_unavailable` | zero GitHub calls |
+| AUTH-APR-03 | Last sign-in older than the re-auth window: `REAUTH_WINDOW_S = 600` s (`docs/security/console-rules.md`) | **401 `reauth_required`**; the proposal stays `pending` (check 5) | boundary test at 600 s (accepted) and 601 s (refused) with a fake clock. The test **imports** `REAUTH_WINDOW_S`, `REAUTH_METHODS` and `SKEW_S` from `netlify/functions/_lib/supabase-auth.ts` (today: `knowledge/security-expert/examples/01-approve-gate/approve-gate.ts`), and one extra case pins the value 600, so changing the window is a visible diff that Ward reviews |
 | AUTH-APR-04 | `amr` timestamps: the newest entry counts (a refreshed token keeps the old sign-in time) | follows AUTH-APR-03 | whether `amr` timestamps stay fixed across refreshes is **to verify** (§1.7) |
-| AUTH-APR-05 | Deploy context `deploy-preview`, `branch-deploy`, `dev` or missing | refused | zero GitHub calls and zero Auth-server calls |
-| AUTH-APR-06 | `CONSOLE_COMMITS_ENABLED` unset, `"false"`, `"1"`, `"TRUE"` | refused | only the exact string `"true"` passes; zero GitHub calls |
-| AUTH-APR-07 | Credit budget below 30 (D-004) | refused | zero GitHub calls |
+| AUTH-APR-05 | Deploy context `deploy-preview`, `branch-deploy`, `dev` or missing | **403** `not_production` | zero GitHub calls and zero Auth-server calls |
+| AUTH-APR-06 | `CONSOLE_COMMITS_ENABLED` unset, `"false"`, `"1"`, `"TRUE"` | **403** `commits_disabled` | only the exact string `"true"` passes; zero GitHub calls |
+| AUTH-APR-07 | Credit estimate below 30 (D-004), **and an unknown estimate**: missing, `null`, `NaN`, a string | **409** `credit_budget_low` (unknown counts as too low, so it fails closed); exactly 30 passes this check | zero GitHub calls. Between 30 and about 60 the console asks for a second confirmation first (E2E, build phase) |
 | AUTH-APR-08 | Role `user`, or no token | 403 / 401 | zero GitHub calls and the proposal is untouched |
-| AUTH-APR-09 | The job MAC (valid) sent as authority to approve | rejected | |
-| AUTH-APR-10 | Proposal changed after the lead saw the diff (diff hash differs) | refused | |
-| AUTH-APR-11 | Allow-list and secret scan re-run at approve time, with the stored proposal tampered in Blobs | refused | list in §1.2 |
-| AUTH-APR-12 | Two concurrent approves | exactly **one** commit | |
+| AUTH-APR-09 | A valid job MAC (`x-job-mac`) sent to approve, and to **every** browser route | **403** `job_mac_not_accepted` (check 1, before everything else on Approve) | zero Auth-server and GitHub calls |
+| AUTH-APR-10 | Proposal changed after the lead saw the diff (the server recomputes the hash and compares with `timingSafeEqual`) | **409** `proposal_changed`; the proposal is set to `failed` (check 10 comes after the claim) | |
+| AUTH-APR-11 | Allow-list and secret scan re-run at approve time, with the stored proposal tampered in Blobs | **422** `proposal_invalid` | list in §1.2 |
+| AUTH-APR-12 | Two concurrent approves | exactly **one** commit; the loser gets **409** `not_pending` | |
 | AUTH-APR-13 | A GitHub or Auth-server error never echoes upstream text or a token in the response or logs | | |
-| AUTH-APR-14 | `session_id` missing, malformed or the nil UUID | 401 | zero Auth-server and GitHub calls (= `SEC-08`) |
+| AUTH-APR-14 | `session_id` missing, malformed or the nil UUID (check 4) | **401** `invalid_token` | **zero Auth-server calls** (checked before re-auth and `getUser`, because the Auth server checks the session only when one is present) and zero GitHub calls (= `SEC-08`) |
 | AUTH-APR-15 | `getUser` returns another user's `id`, or answers 429 | 401 / 503 | zero GitHub calls (= `SEC-14`) |
 | AUTH-APR-16 | Re-auth ignores `token_refresh`, `recovery`, `otp`, `magiclink`, `email/signup` and a legacy string-only `amr`; a timestamp more than `SKEW_S` = 30 s in the future gives `reauth_required`; a fresh TOTP step-up passes | as stated | (= `SEC-09`) |
-| AUTH-APR-17 | MFA required (if the lead decides): `aal1` at Approve | 401 `mfa_required` | (= `SEC-10`) |
+| AUTH-APR-17 | MFA required (if the lead decides): `aal1` at Approve (check 6); `aal2` passes. With MFA off the case does not apply | **401** `mfa_required`; the proposal stays stored and the console retries after the step-up | zero Auth-server and GitHub calls (= `SEC-10`) |
 | AUTH-APR-18 | The diff hash shown in the review screen equals the one sent with Approve and the server's recomputation | equal | E2E (= `SEC-20`) |
+| AUTH-APR-19 | **Order of the checks** (doc 04 §4, table-driven, all eleven): for every pair of failing checks, the earlier one answers. A request failing checks 1 and 2 gets `job_mac_not_accepted`; failing 2 and 4 gets `not_production`; failing 4 and 5 gets `invalid_token`; failing 5 and 7 gets `reauth_required`; failing 7 and 8 gets 401 or 503, never `credit_budget_low`; failing 8 and 9 gets `credit_budget_low` | the earlier refusal each time | **checks 1 to 4 are local: zero Auth-server calls**; the Auth server is called only for check 7; GitHub is called after check 11, never before. A fixture that swaps two checks fails the test |
 
 #### AUTH-JOB: the background job identity
 
@@ -200,7 +201,7 @@ Run in PGlite against `supabase/migrations/*.sql` plus a small shim for `auth.us
 
 ### 1.5 End-to-end auth flows (Playwright, Supabase mocked)
 
-Every request to `https://*.supabase.co/**` is answered by a route mock (wildcard, because a Deploy Preview build holds the real project ref; Free has no env scopes, D-004). A catch-all route aborts and records any other off-origin request, and each test ends with `expect(blocked).toEqual([])`. A test that proves the guard itself bites sends a request to an unmocked host and expects it to be recorded. A session is **seeded** into `localStorage` with a fake token, never saved from a real sign-in (Playwright warns against committing browser state files: <https://playwright.dev/docs/auth>). The clock is pinned.
+Every request to `https://*.supabase.co/**` is answered by a route mock (wildcard, because a Deploy Preview build holds the real project ref; Free has no env scopes, D-004). A catch-all route aborts and records any other off-origin request, and each test ends with `expect(blocked).toEqual([])`. A test that proves the guard itself bites sends a request to an unmocked host and expects it to be recorded. Example 04's stand-in follows the canonical routes (`docs/architecture/auth.md` §7): `/auth/callback` is the **Google (PKCE) return only**, and `/auth/confirm?token_hash=…&type=email|recovery` is **every email link**. Email flows are **code-first** (a 6-digit code typed on the screen the person is already on, `verifyOtp`, `autocomplete="one-time-code"`); the link is the fallback and needs no PKCE verifier. A session is **seeded** into `localStorage` with a fake token, never saved from a real sign-in (Playwright warns against committing browser state files: <https://playwright.dev/docs/auth>). The clock is pinned.
 
 Acceptance criteria from `docs/design/ux/auth-flows.md` §8, and where each is tested:
 
@@ -215,16 +216,17 @@ Acceptance criteria from `docs/design/ux/auth-flows.md` §8, and where each is t
 | A7 | Supabase unreachable: the forecast works; the Agents page shows only "unavailable" and nothing from the console | example 04 |
 | A8 | `user` gets 403: only the denied screen, no console content | example 04 |
 | A9 | Expired refresh token → expired panel, **Approve not retried**; network failure only → stays signed in | build phase: mock `grant_type=refresh_token` with `refresh_token_not_found`, then with an aborted request |
-| A10 | Callback with an expired code or with no verifier: the right screen, `code` gone from the URL | example 04 (no-verifier case; PKCE proven by SHA-256 of the verifier) and build phase (expired code) |
+| A10 | `/auth/confirm` with a good `token_hash` verifies **nothing until Continue is tapped**; a used, missing or foreign-`type` link shows the expired screen; `/auth/callback?code=` with no verifier shows "Finish where you started"; `code` and `token_hash` are gone from the URL afterwards; a `token_hash` at `/auth/callback` verifies nothing | example 04 (all of these; Google PKCE proven by SHA-256 of the verifier) and build phase (an expired Google code) |
+| A10b | The check-your-email screen: the code field is `autocomplete="one-time-code"`, accepts paste, and a wrong code shows `auth.error.codeInvalid` with the same text for a known account, an unknown address and a sign-up for an existing address | example 04 (a real `Control+V`; `verifyOtp` body is `{email, token, type: "email"}` for sign-up and `type: "recovery"` for a reset) |
 | A11 | Google button: exact label, `G` hidden from assistive technology, ≥ 44 px, same width as Sign in, each theme | example 04 (light), build phase (every theme) |
 | A12 | 200 % text and the Spanish deck at 320 px: no truncation, no sideways scroll | build phase, `page.setViewportSize` 320 px with a larger root font size |
 | A13 | No auth string says "safe", "log in", `!`, or whether an account exists | `node lint-copy.mjs` from `knowledge/ux-designer-apple-hig/examples/02-copy-deck-lint`, run on every copy change |
 
-More flows to cover in the build phase: sign-up then **check your email** (focus on the heading, the resend cool-down is not announced every second); the email code form (`verifyOtp`, auth.md §7); `/auth/confirm` verifies only behind a button tap; the reset flow end to end including `PASSWORD_RECOVERY` timing (**to verify**); Google `access_denied` and `provider_disabled`; the re-auth dialog at Approve (the proposal survives a Google redirect); sign out sends scope `local`, sign out everywhere `global`; a signed-in `user` never sees the "Open the Agents page" link (a hint only, so the server check is what is tested).
+More flows to cover in the build phase: sign-up then **check your email** (focus on the heading, the resend cool-down is not announced every second); the resend cool-down (60 s, not announced every second; example 04 only checks that Send again repeats the request); the reset flow by link (`/auth/confirm?type=recovery`) and by code are in example 04, but whether `PASSWORD_RECOVERY` also fires after `verifyOtp` is **to verify** (the stand-in does not wait for that event); Google `access_denied` and `provider_disabled`; the re-auth dialog at Approve (the proposal survives a Google redirect); sign out sends scope `local`, sign out everywhere `global`; a signed-in `user` never sees the "Open the Agents page" link (a hint only, so the server check is what is tested).
 
-**Asserted on every sign-in test:** requests carry the **publishable** key and no header or body contains `sb_secret_` or `service_role`; the token reaches `/api/*` only as `Authorization: Bearer`, with no cookie; `redirect_to` is exactly the allow-listed URL; a PKCE `code_challenge` is sent and the `code_verifier` hashes to it.
+**Asserted on every sign-in test:** requests carry the **publishable** key and no header or body contains `sb_secret_` or `service_role`; the token reaches `/api/*` only as `Authorization: Bearer`, with no cookie; `redirect_to` is exactly the allow-listed URL (`/auth/callback` for Google, `/auth/confirm` for sign-up and reset emails); for Google a PKCE `code_challenge` is sent and the `code_verifier` hashes to it, while the email-link and code paths send no PKCE exchange at all. After a password change `signOut({ scope: 'others' })` is called once, and a sign out sends `local`. The minimum password length shown is `{min}` = 15 (Ellis's proposal; the test reads the same constant as the hint). After a chat, a job and an Approve the console has written nothing to `localStorage`, `sessionStorage` or IndexedDB except Supabase's own key (`SEC-15`, build phase).
 
-**Accessibility in every auth state (axe):** sign in idle, field errors, wrong credentials, create account, forgot password, check your email, unavailable, signed in, Agents (200, 403, 401 expired, unreachable), callback (confirmed, other browser, expired), the re-auth dialog; each in light and dark. Tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`.
+**Accessibility in every auth state (axe):** sign in idle, field errors, wrong credentials, create account, forgot password, check your email, unavailable, signed in, Agents (200, 403, 401 expired, unreachable), check your email with a wrong code, set a new password (idle, field error, done) in the sheet **and** on `/auth/confirm`, `/auth/confirm` (ready for email and for recovery, confirmed, used or expired, unavailable), callback (confirmed, other browser, expired), the re-auth dialog; each in light and dark. Tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`.
 
 ### 1.6 Device pass for auth (per release, until every cell is filled)
 
@@ -241,19 +243,52 @@ The mocks assume things that no page read confirms. Before the commit path is en
 5. Record one real response of each kind into `tests/fixtures/` (token, error bodies, `recover`, `signup`).
 6. After the migration: `role_table_grants` and `pg_policies` on `public.profiles` (`AUTH-RLS-16`).
 7. The JWKS URL lists the ES256 key, and the guard accepts a real token (`AUTH-API-14` with a real project).
+8. `SEC-01`: 35 `GET /auth/v1/user` calls from one IP within 5 minutes; record whether hosted Supabase answers 429.
+9. `SEC-02`: with a production-style list, `redirect_to=https://evil.example/…` falls back to the Site URL; on a **scratch** project only, a `**` host pattern accepts a foreign host (proves why `AUTH-RED-04` bans every wildcard).
+10. `SEC-17`: an unconfirmed password sign-up for address X, then a Google sign-in with X: the password identity is removed and that password cannot sign in.
+11. Email links: record what `verifyOtp({ email, token, type })` and `verifyOtp({ token_hash, type })` return on a real project for `email` and `recovery`, and whether `PASSWORD_RECOVERY` fires after `verifyOtp`; whether the link-verified session stays in this browser's `localStorage` (the copy tells the person to sign in).
 
 ### 1.8 Threats to test ids (for `docs/security/`)
 
 | Threat | Test ids |
 |---|---|
 | Account takeover (credential stuffing, linking, unconfirmed email) | Supabase's own limits are not ours to test; `AUTH-API-20` (old cookie ignored), AC-A3 and AC-A4 (no enumeration), live check 4 |
-| OAuth redirect abuse, open redirect | `AUTH-RED-01..04`, A10, PKCE proof in example 04 |
+| OAuth redirect abuse, open redirect | `AUTH-RED-01..05`, A10, PKCE proof in example 04, `SEC-02` (live) |
 | Role escalation (metadata, profiles write, forged claim, `search_path`) | `AUTH-RLS-02..15`, `AUTH-API-11..15` |
 | Token theft by XSS from `localStorage` | `AUTH-SCAN-*`, "model output renders as text" (§1.2), the CSP header test (Penny), the allow-list denies `src/auth/**` |
 | Token replay after sign-out | `AUTH-APR-01..04`, `AUTH-API-15`; the window with `standard` routes is accepted and documented |
 | Supabase paused or down | `AUTH-API-16..18`, A7 |
 | Leaked or configured secret key | `AUTH-ENV-01..07`, `AUTH-SCAN-01..02` |
 | Jobs outliving the token | `AUTH-JOB-01..12`, `AUTH-APR-09` |
+
+The full `SEC-*` list from `docs/security/threat-model.md` §4 is mapped in §1.9.
+
+### 1.9 Ward's `SEC-01..SEC-20` and the `AUTH-*` ids
+
+`docs/security/threat-model.md` §4 lists twenty test ids. Where one overlaps an `AUTH-*` row, the `AUTH-*` row holds the test and the `SEC-*` id is its alias (both stay in the sheet that goes to Ward). Kinds: **CI** runs in every build, **live** is by hand against a throwaway project (§1.7, never in CI), **release** is a checklist item.
+
+| SEC | What | Kind | Where it lives in this doc |
+|---|---|---|---|
+| SEC-01 | 35 `GET /auth/v1/user` calls in 5 min: does Supabase answer 429? | live | §1.7 check 8 |
+| SEC-02 | Redirect matching: evil `redirect_to` falls back; a `**` host pattern accepts a foreign host (scratch project) | live | §1.7 check 9; `AUTH-RED-04` is the repo-side lint |
+| SEC-03 | Functions import only types from `src/**` | CI | `AUTH-CI-01` |
+| SEC-04 | Each secret is read only in its own Function (grep test) | CI | `AUTH-CI-02` |
+| SEC-05 | `flowType: 'pkce'` and explicit client options | CI | `AUTH-CI-03` |
+| SEC-06 | Credentials in the URL give 400; `OPTIONS` gives 405 without CORS headers | CI | `AUTH-API-23` (extends `AUTH-API-21`) |
+| SEC-07 | Negative role cache: at most one read per 60 s; promotion within 60 s; demotion still immediate | CI | `AUTH-API-24` |
+| SEC-08 | Approve with `session_id` missing, malformed or nil | CI | `AUTH-APR-14` |
+| SEC-09 | Re-auth ignores refresh, recovery, otp, magiclink, signup; future timestamps beyond 30 s; TOTP step-up passes | CI | `AUTH-APR-16` (with `AUTH-APR-03`, `AUTH-APR-04`) |
+| SEC-10 | MFA required: `aal1` gives `mfa_required` | CI (if the lead decides) | `AUTH-APR-17` |
+| SEC-11 | Any `VITE_*` other than the public pair fails the scan; an `anon` JWT passes | CI | `AUTH-SCAN-10` and `AUTH-SCAN-06` |
+| SEC-12 | Proposal content naming the session key or the verifier key outside `src/auth/**` is rejected; red-flag labels are shown and named in the Approve confirmation | CI + E2E | §1.2 content bullet; the red-flag labels are an E2E case in the build phase |
+| SEC-13 | The narrowed deny list at proposal and approve | CI | §1.2 first bullet |
+| SEC-14 | `getUser` returns another user's id, or 429 | CI | `AUTH-APR-15` |
+| SEC-15 | The console writes nothing to web storage except Supabase's own key | E2E | §1.5 "Asserted on every sign-in test" |
+| SEC-16 | The logger redacts `authorization`, `apikey`, `cookie`, JWT-shaped strings | CI | `AUTH-LOG-01` (with `AUTH-ENV-07`, `AUTH-APR-13`) |
+| SEC-17 | Unconfirmed password sign-up, then Google with the same email | live | §1.7 check 10 |
+| SEC-18 | Release checklist: Confirm email on, legacy keys disabled, no secret keys, JWT expiry 900 s, ES256 key, sign-up setting, MFA on the lead's accounts | release | §3 Definition of done, last checklist item; written to `tests/reports/release-<date>.md` |
+| SEC-19 | The deploy log shows exactly the 2 rate-limit rules, valid | release (Penny's Deploy Preview check) | §3; Tess reads Penny's result |
+| SEC-20 | The diff hash in the review screen equals the one sent with Approve and the server's recomputation | E2E | `AUTH-APR-18` |
 
 ## 2. Accessibility target: WCAG 2.2 AA
 
@@ -310,7 +345,7 @@ Axe cannot show that a password manager fills a form. Per release, in `tests/rep
 - [ ] Copy for any new score reason/advisory/auth string reviewed (plain language, no "safe to swim"; `lint-copy.mjs` passes).
 - [ ] Works offline (or degrades with a clear message).
 - [ ] Deploy Preview checked on a phone-sized viewport.
-- [ ] **Before `CONSOLE_COMMITS_ENABLED` is set to `true`** (if D-007 is accepted): `AUTH-API`, `AUTH-ENV`, `AUTH-APR`, `AUTH-JOB`, `AUTH-SCAN`, `AUTH-RED` and `AUTH-RLS` are green, the live checks in §1.7 are written up, and the security expert has signed off.
+- [ ] **Before `CONSOLE_COMMITS_ENABLED` is set to `true`** (if D-007 is accepted): `AUTH-API`, `AUTH-ENV`, `AUTH-APR`, `AUTH-JOB`, `AUTH-SCAN`, `AUTH-RED` and `AUTH-RLS` are green, the live checks in §1.7 are written up, the release items `SEC-18` (Supabase settings) and `SEC-19` (exactly 2 rate-limit rules) are recorded, and the security expert has signed off.
 
 ## Sources
 

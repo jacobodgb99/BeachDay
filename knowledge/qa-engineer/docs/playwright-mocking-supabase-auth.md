@@ -23,7 +23,7 @@ Sources:
 
 - **[sourced]** Playwright: "No requests to the API will be made" once the route is fulfilled (<https://playwright.dev/docs/mock>). Beach Day's rule stays: never call the real Claude, GitHub, Open-Meteo **or Supabase** from CI.
 - CI holds no Supabase secret of any kind (and the design forbids one). The only Supabase values in a test are fake: `https://abcdefghijklmnop.supabase.co` and `sb_publishable_EXAMPLE…`.
-- **Deploy Previews:** a Deploy Preview build uses the real project URL (Free plan has no env scopes, D-004). Route on a **wildcard**, `https://*.supabase.co/**`, so the mock matches whatever ref was baked in. Google sign-in can't work on a preview (the redirect allow-list has no preview wildcard), so test OAuth against a local build with a localhost allow-list entry, never by clicking through on a preview. A preview that sends an un-allow-listed `redirectTo` makes Supabase fall back to the Site URL, which is production (<https://supabase.com/docs/guides/auth/redirect-urls>), so a stray real click would leave the preview.
+- **Deploy Previews:** a Deploy Preview build uses the real project URL (Free plan has no env scopes, D-004). Route on a **wildcard**, `https://*.supabase.co/**`, so the mock matches whatever ref was baked in. Google sign-in can't work on a preview (the redirect allow-list has no preview wildcard), so the Google round trip is tested only at the network layer (the mock answers `/authorize` with a 302 to `redirect_to`), never by clicking through on a preview. There is **no localhost entry** in the production Redirect URLs list (Ellis, `docs/architecture/auth.md` §7, and `AUTH-RED-04`); a real local Google test would need a separate development Supabase project. A preview that sends an un-allow-listed `redirectTo` makes Supabase fall back to the Site URL, which is production (<https://supabase.com/docs/guides/auth/redirect-urls>), so a stray real click would leave the preview.
 
 ## 2. Browser: what the mock has to answer
 
@@ -35,6 +35,9 @@ Sources:
 | `signUp` | `POST /auth/v1/signup` | 200 with a user (no session while "Confirm email" is on) |
 | `resetPasswordForEmail` | `POST /auth/v1/recover` | 200 `{}`; 429 with `error_code` `over_email_send_rate_limit` or `over_request_rate_limit` |
 | `signOut({scope})` | `POST /auth/v1/logout?scope=local` or `global` | 204 |
+| `verifyOtp` (typed code) | `POST /auth/v1/verify`, body `{email, token, type: 'email' \| 'recovery'}` | session, or 403 `otp_expired` (the status is a guess) |
+| `verifyOtp` (email link) | `POST /auth/v1/verify`, body `{token_hash, type}`, from `/auth/confirm` after a tap | session, or 403 `otp_expired`; a hash works once |
+| `updateUser({ password })` | `PUT /auth/v1/user` with a Bearer token | 200 user, or 422 `weak_password` / `same_password` |
 | `signInWithOAuth` | top-level navigation to `GET /auth/v1/authorize?provider=google&redirect_to=…&code_challenge=…&code_challenge_method=s256` | 302 to `redirect_to?code=…` |
 | `exchangeCodeForSession` | `POST /auth/v1/token?grant_type=pkce`, body `{auth_code, code_verifier}` | session, or 400 `flow_state_expired` |
 | every cross-origin call | an `OPTIONS` preflight (headers `apikey`, `authorization`) | 204 echoing `access-control-request-headers` |
@@ -47,6 +50,9 @@ Notes:
 - **A `?code=` with no stored verifier makes no request and raises no event** [tested, auth-js 2.120.0]; only an explicit `exchangeCodeForSession` throws `AuthPKCECodeVerifierMissingError`. Assert that no `/token` request was made and that `code` is gone from the address bar.
 - **Redundant entry (3.3.7) is real.** The email typed earlier is kept between views, so a test that expects an empty field after switching views is wrong.
 - **A mutation that survives can mean two guards.** In example 04 the "per-address email limit" mutation survived until both the condition and `classify()` were changed. Check which before declaring a test weak.
+
+- **Canonical routes (2026-12-14):** `/auth/callback` is the Google PKCE return only, and `/auth/confirm?token_hash=…&type=email|recovery` is every email link. Email flows are code-first. The tests assert that `emailRedirectTo` and `redirectTo` for emails are `<origin>/auth/confirm`, that Google's is `<origin>/auth/callback`, that nothing is verified until the Continue tap (a mail scanner opening the link must not use it up), and that a `token_hash` at `/auth/callback` verifies nothing. Source: `docs/architecture/auth.md` §7; Supabase's scanner warning: <https://supabase.com/docs/guides/auth/auth-email-templates>.
+- **A code verification signs the browser in.** A test that repeats the flow in one browser must clear the session key between runs, or the second pass lands on the signed-in view.
 
 ## 3. Server side: the guard matrix
 
