@@ -1,24 +1,37 @@
-# Example 3: path allow-list, content checks and the post-build secret scan
+# Example 3: path allow-list, content checks, the post-build secret scan and the Function import boundary
+
+Rules: `docs/security/console-rules.md` §3 (allow-list), §5 (import boundary), §6 (secrets). Supabase Auth is the **proposed** design (D-007, not accepted).
 
 What good looks like:
-- **Deny wins over allow.** Server and config paths (`netlify/**`, `netlify.toml`, `package*.json`, `.github/**`, `.claude/**`, `public/sw.js`, `public/_headers`) are never changeable by agents.
-- Path checks reject absolute paths, `..` and `.`, backslashes, NUL, drive letters, non-normalised paths (`src//a.ts`) and long paths. That covers every bypass case listed in `docs/05-testing-and-accessibility.md` §1.2.
-- Content checks catch secret-shaped strings, `process.env` in browser code, files over 200 KB and more than 10 files per proposal.
-- The **post-build scan** (`scan-dist.ts`) replaces Netlify secret scanning on the Free plan (D-004). It checks real env **values** and key prefixes, and its report never prints the secret.
+- **Deny wins over allow.** Server and config paths (`netlify/**`, `netlify.toml`, `package*.json`, `.github/**`, `.claude/**`, `public/sw.js`, `public/_headers`) are never changeable by agents. With D-007 the list also denies the console (`console/**`, `src/console/**`), install code (`src/pwa/**`), sign-in code and pages (`src/auth/**`, `public/auth/**`), the migrations (`supabase/**`), the guard's contract (`src/types/auth.ts`) and the rules themselves (`docs/decisions.md`, `docs/security/**`, `tests/security/**`).
+- Path checks reject absolute paths, `..` and `.`, backslashes, NUL, drive letters, non-normalised paths (`src//a.ts`) and long paths. That covers every bypass case in `docs/05-testing-and-accessibility.md` §1.2.
+- Content checks catch secret-shaped strings (`sk-ant-`, `github_pat_`, `ghp_`, private keys, **`sb_secret_`**, a **JWT whose payload says `"role":"service_role"`**), `process.env` in browser code, the Supabase session storage key (`sb-<ref>-auth-token`) outside `src/auth/**`, unknown actions, files over 200 KB and more than 10 files per proposal. Public values pass: `sb_publishable_…`, the anon JWT and docs that name the forbidden variables.
+- **Red flags** don't block. They label browser code that reads storage or cookies, mentions Supabase, navigates or sends data elsewhere, runs dynamic code, adds scripts or frames, or uses an absolute URL to a new host. The review screen shows them and the Approve confirmation names them. Tokens now live in `localStorage` on the same origin as every allowed file, which is why storage access is a flag.
+- The **post-build scan** (`scan-dist.ts`) replaces Netlify secret scanning on the Free plan (D-004). It checks the values of `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `JOB_HMAC_KEY` and any other non-`VITE_` variable whose name looks secret. It also checks key prefixes (now including `sb_secret_`) and service_role JWTs. `VITE_*` values are public by definition and pass. The report never prints a secret.
+- The **import boundary** (`check-imports.ts`): files under `netlify/functions/**` may import only **types** from `src/**` (`import type`, `export type`, or `{ type A }` only). Agents can change `src/**`, so a runtime import would run their code next to the secrets.
 
 Run:
 ```bash
 node --test allowlist.test.ts
 node scan-dist.ts dist
+node check-imports.ts <repo-root>
 ```
-Output (2026-12-11):
+Output (2026-12-14, Node 22.23.5):
 ```
-# pass 4
+# tests 8
+# pass 8
 # fail 0
 ```
 ```
-Secret scan passed.                      (clean folder)
-Secret scan FAILED:                      (folder with a fake key)
-/tmp/d1/a.js: matches sk-ant-[A-Za…
+Secret scan passed.                                   (folder with the public URL and sb_publishable_ key)
+Secret scan FAILED:                                   (folder with a fake sb_secret_ key)
+…/leak/a.js: matches sb_secret_[A…
 exit=1
+Import boundary FAILED:
+netlify/functions/bad.mts: runtime import from src/: ../../src/score/score.ts
+exit=1
+Import boundary passed.                               (import type only)
 ```
+Mutations tried on a scratch copy, and each one failed at least one test: dropping the service_role JWT check, the `sb_secret_` prefix, the `VITE_` exemption, the `src/auth/**` or `console/**` deny entries, the session-key check, treating every import as type-only, and ignoring bare, dynamic and `require` imports.
+
+Not covered: TypeScript path aliases (for example `@/types`). If the build adds aliases, extend `intoSrc` in `check-imports.ts`, or ban aliases in Functions.

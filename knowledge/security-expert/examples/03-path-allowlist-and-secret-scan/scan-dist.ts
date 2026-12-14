@@ -1,22 +1,41 @@
 // Post-build secret scan (D-004: Netlify secret scanning isn't on the Free plan). Run as the last build step:
 //   node scan-dist.ts dist
-// Fails if any secret env VALUE, or a known key prefix, appears in any built file.
+// Fails if any secret env VALUE, a known key prefix, a Supabase secret key (sb_secret_) or a legacy service_role JWT
+// appears in any built file. The public pair (VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY = sb_publishable_…) is
+// meant to be in the bundle and passes.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { hasServiceRoleJwt } from "./allowlist.ts";
 
-const SECRET_ENV = ["ANTHROPIC_API_KEY", "GITHUB_TOKEN", "SESSION_SECRET", "CONSOLE_PASSWORD_HASH"];
-const PREFIXES = [/sk-ant-[A-Za-z0-9_-]{10,}/, /github_pat_[A-Za-z0-9_]{20,}/, /gh[pousr]_[A-Za-z0-9]{30,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
+/** Secrets by name (docs/security/console-rules.md §6). CONSOLE_PASSWORD_HASH and SESSION_SECRET are gone with D-007. */
+export const SECRET_ENV = ["ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GITHUB_READ_TOKEN", "JOB_HMAC_KEY"];
+/** Any other non-VITE_ variable whose name looks secret is checked too (a new secret nobody added to the list). */
+const SECRET_NAME = /SECRET|TOKEN|PASSWORD|PRIVATE|HMAC|SERVICE_ROLE|API_KEY/i;
+export const PREFIXES = [/sk-ant-[A-Za-z0-9_-]{10,}/, /github_pat_[A-Za-z0-9_]{20,}/, /gh[pousr]_[A-Za-z0-9]{30,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /sb_secret_[A-Za-z0-9_-]{10,}/];
+
+export function secretValues(env: Record<string, string | undefined>): [string, string][] {
+  return Object.entries(env)
+    .filter(([k, v]) => v && v.length >= 8 && !k.startsWith("VITE_") && (SECRET_ENV.includes(k) || SECRET_NAME.test(k)))
+    .map(([k, v]) => [k, v!]);
+}
+
+/** The only VITE_* variables allowed (public by design). Vite embeds every VITE_* value in the bundle, so any other one fails. */
+export const PUBLIC_VITE = ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY"];
 
 export function scan(dir: string, env: Record<string, string | undefined> = process.env): string[] {
-  const values = SECRET_ENV.map(k => [k, env[k]] as const).filter(([, v]) => v && v.length >= 8);
-  const hits: string[] = [];
+  const values = secretValues(env);
+  const hits: string[] = Object.keys(env)
+    .filter(k => k.startsWith("VITE_") && !PUBLIC_VITE.includes(k) && env[k])
+    .map(k => `env: unexpected VITE_ variable ${k} (only ${PUBLIC_VITE.join(", ")} may be public)`);
   const walk = (d: string) => {
     for (const name of readdirSync(d)) {
       const p = join(d, name);
       if (statSync(p).isDirectory()) { walk(p); continue; }
       const text = readFileSync(p, "latin1");                                // byte-safe for binaries too
-      for (const [k, v] of values) if (text.includes(v!)) hits.push(`${p}: value of ${k}`);
+      for (const [k, v] of values) if (text.includes(v)) hits.push(`${p}: value of ${k}`);
       for (const re of PREFIXES) if (re.test(text)) hits.push(`${p}: matches ${re.source.slice(0, 12)}…`);
+      if (hasServiceRoleJwt(text)) hits.push(`${p}: JWT with role service_role`);
     }
   };
   walk(dir);

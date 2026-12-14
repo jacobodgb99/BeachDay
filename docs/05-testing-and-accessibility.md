@@ -1,22 +1,25 @@
 # 05 — Testing and accessibility
 
 > Audience: the QA agent, the accessibility agent and every builder agent (each PR ships with tests).
-> Researched 2026-12-10 from W3C WAI (WCAG 2.2), MDN, Chrome/Lighthouse release notes and the Netlify, Open-Meteo and Claude docs referenced in the other files.
+> Researched 2026-12-10 from W3C WAI (WCAG 2.2), MDN, Chrome/Lighthouse release notes and the Netlify, Open-Meteo and Claude docs referenced in the other files. Auth test plan added 2026-12-11 (§1.3–§1.5, §2.2) for the Supabase Auth design.
+>
+> **Status of the auth parts:** [D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) (Supabase Auth replaces the console password gate) is **Proposed, not accepted**. §1.3–§1.5 and §2.2 are the test plan for that design and nothing is built yet. Until the lead accepts D-007, the accepted gate is the password gate in [doc 04 §5.2.1](04-agent-console.md), and its tests are listed in §1.2 under "Password gate". Test ids (`AUTH-…`) are Tess's; the threat model in `docs/security/` (Ward) cites them.
 
 ## 1. Test strategy (pyramid)
 
 | Layer | Tool | What | Runs |
 |---|---|---|---|
-| Unit | **Vitest** | `score.ts` (sub-scores, caps, windows, renormalisation when marine data is missing), Open-Meteo URL builders and response normalisers, WMO code mapping, allow-list/deny-list, path normalisation, secret scanner, session HMAC, agent frontmatter parser, model alias map | every commit |
-| Contract | Vitest + **recorded fixtures** | real Open-Meteo JSON (forecast + marine, single and multi-location, with `null`s) saved under `tests/fixtures/`; one optional live "canary" test (flagged, not in CI by default) that checks variable names still exist | every commit; canary nightly |
-| Function | Vitest against handlers with **mocked** Anthropic, GitHub and Blobs | auth (401 without cookie, CSRF Origin check), rate-limit paths, chat SSE framing, job state machine (idempotent on retry), approve flow (re-validation, stale detection, fast-forward-only ref update, single commit for multi-file) | every commit |
+| Unit | **Vitest** | `score.ts` (sub-scores, caps, windows, renormalisation when marine data is missing), Open-Meteo URL builders and response normalisers, WMO code mapping, allow-list/deny-list, path normalisation, secret scanner, **job HMAC**, **redirect allow-list and `next` handling**, agent frontmatter parser, model alias map | every commit |
+| Contract | Vitest + **recorded fixtures** | real Open-Meteo JSON (forecast + marine, single and multi-location, with `null`s) saved under `tests/fixtures/`; one optional live "canary" test (flagged, not in CI by default) that checks variable names still exist. Supabase Auth response and error bodies are recorded **by hand** from a throwaway project (never in CI) and saved next to them | every commit; canary nightly |
+| Function | Vitest against handlers with **mocked** Anthropic, GitHub, Blobs **and Supabase** | **the 401/403 matrix on every route (§1.3)**, Origin check, rate-limit paths, chat SSE framing, job state machine (idempotent on retry), job MAC, approve flow (re-auth, production context, re-validation, stale detection, fast-forward-only ref update, single commit for multi-file), secret-key guard | every commit |
+| Database | Vitest or `node --test` with **PGlite** (Postgres in WASM, no network) | `public.profiles`, its trigger and RLS, run against the real migration files (§1.4) | every commit |
 | Local integration | `netlify dev` (Netlify CLI) | Functions + redirects + headers + Blobs locally | before PR |
-| End-to-end | **Playwright** (Chromium, WebKit, mobile emulation: iPhone, Pixel) | pick beach → today card → 5-day strip; offline reload shows the cached forecast; install manifest present; console login → chat stream (mocked Claude) → proposal → approve (mocked GitHub) | every PR (against a Deploy Preview URL) |
-| Accessibility | **@axe-core/playwright** in the e2e run, plus manual checks (§3) | zero serious/critical axe violations on every page/state | every PR |
+| End-to-end | **Playwright** (Chromium, WebKit, mobile emulation: iPhone, Pixel) | pick beach → today card → 5-day strip; offline reload shows the cached forecast; install manifest present; **sign up, sign in, Continue with Google, forgot password, sign out and the Agents gate with Supabase mocked (§1.5)**; console chat stream (mocked Claude) → proposal → approve (mocked GitHub) | every PR (against a Deploy Preview URL) |
+| Accessibility | **@axe-core/playwright** in the e2e run, plus manual checks (§2.1, §2.2) | zero serious/critical axe violations on every page/state, including every auth state | every PR |
 | Performance/PWA | Lighthouse (performance, a11y, best practices), Chrome DevTools → Application (Manifest, Service Workers) | Lighthouse **removed its PWA category in v12** (2024) after Chrome's installability criteria changed, so check installability manually or with targeted checks | per release |
-| Real devices | iPhone (Safari, Add to Home Screen, standalone, offline), Android (Chrome install prompt, WebAPK) | install, launch, offline, update prompt | per release |
+| Real devices | iPhone (Safari, Add to Home Screen, standalone, offline), Android (Chrome install prompt, WebAPK); **the auth device matrix (§1.6)** | install, launch, offline, update prompt, sign-in in the installed app | per release |
 
-Playwright notes: run with `--trace off` by default (turn on traces only to debug). Use `page.route('https://api.open-meteo.com/**', …)` to serve fixtures, making e2e deterministic. Emulate offline with `context.setOffline(true)`. Never call the real Claude or GitHub APIs from CI; only the deployed app does that with real secrets.
+Playwright notes: run with `--trace off` by default (turn on traces only to debug; traces hold request and response bodies, so never record one against a session with a real token). Use `page.route('https://api.open-meteo.com/**', …)` to serve fixtures, making e2e deterministic. Emulate offline with `context.setOffline(true)`. Never call the real Claude, GitHub **or Supabase** APIs from CI; only the deployed app does that with real secrets. Mocking pattern, seeded sessions, PKCE proof and the server-side matrix shape: `knowledge/qa-engineer/docs/playwright-mocking-supabase-auth.md`, runnable in `knowledge/qa-engineer/examples/04-e2e-auth-mocked-supabase`.
 
 ### 1.1 Scoring test cases (must exist)
 
@@ -32,12 +35,212 @@ Playwright notes: run with `--trace off` by default (turn on traces only to debu
 
 ### 1.2 Security tests (must exist before the commit path is enabled)
 
-- Every `/api/*` route without a session → 401; with a wrong `Origin` → 403.
-- Proposals that touch `netlify/functions/x.mts`, `../etc`, `.github/workflows/a.yml`, `package.json`, `public/sw.js` → rejected at proposal time **and** at approve time (also when the stored proposal is tampered with directly in Blobs).
-- Content containing `sk-ant-…`, `github_pat_…` or `process.env` inside `src/**` → rejected.
+General (every design):
+- Proposals that touch `netlify/functions/x.mts`, `../etc`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, backslash and NUL paths, 11 files or a 201 KB file → rejected at proposal time **and** at approve time (also when the stored proposal is tampered with directly in Blobs). If D-007 is accepted, the list also holds `console/**`, `src/console/**`, `src/auth/**`, `src/pwa/**`, `supabase/**`, `docs/decisions.md` and `docs/security/**` (doc 04 §5.4; the security expert's list is final).
+- Content containing `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `process.env` inside `src/**`, **`sb_secret_…`, or a JWT whose payload has `"role":"service_role"`** → rejected.
 - Approve twice concurrently → exactly one commit.
 - Background job retried by Netlify → does not run twice (conditional write).
-- Build output scan: no `ANTHROPIC`/`GITHUB_TOKEN` strings in `dist/` (our own scan; Netlify secret scanning is not on the Free plan, D-004).
+- Build output scan of `dist/` (§1.3, `AUTH-SCAN-*`): our own scan, because Netlify secret scanning is not on the Free plan (D-004).
+- Model output with `<script>` or `<img onerror>` renders as text.
+
+Password gate (accepted design; **delete these tests when D-007 is accepted and the gate is removed, never skip them**):
+- `AUTH-LEGACY-01` Every `/api/*` route without the session cookie → 401; a state-changing request with a wrong `Origin` → 403.
+- `AUTH-LEGACY-02` Wrong password throttled and locked out; cookie flags `HttpOnly; Secure; SameSite=Strict`; session HMAC verified.
+
+### 1.3 Auth security tests (Proposed, D-007)
+
+Where they live in the build phase: `tests/auth/` (Tess owns the files; they import the real guard from `netlify/functions/_lib/` and the real migrations from `supabase/migrations/`, never a copy). Models that run today and must keep passing: `knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite`, `02-function-guard-jwt`, `03-redirect-allowlist`. All tests are offline. Supabase's Data API and Auth server are replaced by an injected `fetch` that records every call; tokens come from a locally generated ES256 key pair and a local JWKS. Every case below is a pass/fail check that also asserts **how many outbound calls were made**.
+
+#### AUTH-API: the 401/403 matrix, on every route
+
+Routes (doc 04 §5.2 route table): `GET /api/agents`, `POST /api/chat`, `POST /api/jobs`, `GET /api/jobs/{id}`, `GET /api/proposals/{id}`, `POST /api/proposals/{id}/reject`, `POST /api/proposals/{id}/approve`. `POST /api/agent-run` has its own table (`AUTH-JOB`). The test is table-driven, **routes × cases**, built from one exported route list, so a new route that is not in the list fails a completeness test (`AUTH-API-00`: every Function file under `netlify/functions/` that serves `/api/*` appears in the matrix).
+
+| Id | Case (request) | Expected | Also assert |
+|---|---|---|---|
+| AUTH-API-01 | No `Authorization` header | **401** | zero outbound calls |
+| AUTH-API-02 | Wrong scheme (`Basic …`), `Bearer` with an empty value | 401 | zero outbound calls |
+| AUTH-API-03 | Malformed token: not three base64url parts, four parts, three parts that are not JSON | 401 | zero outbound calls |
+| AUTH-API-04 | Expired (`exp` in the past, beyond the small clock tolerance) | 401 | |
+| AUTH-API-05 | Wrong `iss`: another project, `https://evil.example/auth/v1`, the right issuer with a trailing slash | 401 | |
+| AUTH-API-06 | Wrong `aud`: `anon`, `service_role`, `other-app`; an array without `authenticated` | 401 | an array that includes `authenticated` is accepted (the form of `aud` in a real token is **to verify**, auth.md §5) |
+| AUTH-API-07 | Algorithm confusion: `alg: none`; HS256 signed with the public key as secret; HS256 with and without `kid` | 401 | **zero outbound calls**, not even to the Auth server (the `getClaims()` fallback for HS256 would call `/auth/v1/user`, and that endpoint is rate limited per IP) |
+| AUTH-API-08 | Forged: signed by another key with the **same `kid`**; unknown `kid`; payload swapped after signing | 401 | |
+| AUTH-API-09 | Wrong token kind: `role` claim `anon`, `service_role` or `supabase_admin`; `is_anonymous: true` | 401 | |
+| AUTH-API-10 | `sub` that is not a UUID (for example `1' or '1'='1`) | 401 | no Data API call with that value |
+| AUTH-API-11 | Valid token, `profiles.role = 'user'` | **403** | body is only `{"error":"forbidden"}` |
+| AUTH-API-12 | Valid token, no `profiles` row; two rows; a role outside the two values; a non-array body | 403 | fail closed |
+| AUTH-API-13 | Valid token for a `user` that carries `user_metadata.role`, `app_metadata.role`, `roles: [...]` or `user_role` set to `super_admin` | **403** | the role is **not** read from any claim |
+| AUTH-API-14 | Valid token, `super_admin` | **2xx** (route-specific success) | exactly one Data API call: `GET …/rest/v1/profiles?select=role&id=eq.<sub>` with `Authorization: Bearer <that token>` and `apikey: <publishable key>`; no header or body anywhere contains `sb_secret_` or `service_role` |
+| AUTH-API-15 | Same token, `profiles` changed from `super_admin` to `user` between two requests | first 2xx, second **403** | demotion takes effect on the next request (no stale role in a token) |
+| AUTH-API-16 | Data API unreachable, 5xx, or a non-JSON body | **503** | never 200 |
+| AUTH-API-17 | Data API answers 401 (key revoked after the local check) | 401 | |
+| AUTH-API-18 | JWKS empty or unreachable (asymmetric signing keys not enabled, paused project) | 503 or 401, **never 2xx**; the exact code is the guard's (auth.md §5, §12) | guard fails closed |
+| AUTH-API-19 | State-changing method with a wrong or missing `Origin` (with and without a valid token) | **403** | the order is env guard, then Origin, then token (doc 04 §5.2). Confirm with Otto: a request that fails both gets 403 |
+| AUTH-API-20 | Old password-gate material: a `bd_session` cookie, no bearer header | 401 | the cookie is ignored |
+| AUTH-API-21 | Every response, success or failure | `Cache-Control: no-store`; no `Access-Control-Allow-Origin`; a `OPTIONS` preflight gets no CORS headers | failure bodies carry only the code, no upstream text |
+| AUTH-API-22 | The Agents page contract: `GET /api/agents` as a `user` | 403 and the body holds **no** agent name, prompt or role | |
+| AUTH-API-90 | Canary: in the pinned `supabase-js`, `getClaims()` (a) accepts a wrong `iss` and `aud` and (b) sends an HS256 token to `GET /auth/v1/user` | passes while the facts hold | when it fails after an upgrade, re-read auth.md §5 before changing the guard |
+
+The route-specific 2xx for AUTH-API-14: `/api/agents` 200 with the list, `/api/chat` an SSE stream that starts, `/api/jobs` 202, `/api/jobs/{id}` 200, `/api/proposals/{id}` 200, reject 200, approve see `AUTH-APR`. `/api/chat` is guarded once, at stream start, so a stream already started is not cut when the token expires (test: expiry mid-stream does not abort; the next request gets 401).
+
+**Secret-key fail-closed guard (`AUTH-ENV`)**, on every Function including `agent-run`:
+
+| Id | Case | Expected |
+|---|---|---|
+| AUTH-ENV-01 | `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY` or `SUPABASE_JWT_SECRET` set, each alone, with a valid `super_admin` token | **500** `misconfigured`, checked before the token |
+| AUTH-ENV-02 | Any variable name whose value starts with `sb_secret_` | 500 |
+| AUTH-ENV-03 | Any variable whose value is a JWT with payload `"role":"service_role"` | 500 |
+| AUTH-ENV-04 | `VITE_SUPABASE_PUBLISHABLE_KEY` missing, or not starting `sb_publishable_` (a pasted legacy `anon` JWT or a secret key) | 500 |
+| AUTH-ENV-05 | `VITE_SUPABASE_URL` missing or not `https://<ref>.supabase.co` | 500 |
+| AUTH-ENV-06 | The public pair set and nothing else Supabase-related | not blocked |
+| AUTH-ENV-07 | Logs and the response name the variable, never its value | assert on captured logs |
+| AUTH-ENV-08 | Existing `ANTHROPIC_BASE_URL` guard (D-006) still trips next to it | 500 |
+
+#### AUTH-APR: Approve (the `approve` level)
+
+| Id | Case | Expected | Also assert |
+|---|---|---|---|
+| AUTH-APR-01 | `super_admin` token, session removed at the Auth server (`GET /auth/v1/user` answers an error such as `session_not_found`) | **401** | **zero GitHub calls**. The real Auth server's answer is **to verify** by hand (§1.7); this test only proves we obey it |
+| AUTH-APR-02 | Auth server unreachable | 503 | zero GitHub calls |
+| AUTH-APR-03 | Last sign-in older than the re-auth window | **401 `reauth_required`**; the proposal stays `pending` | boundary test at window and window + 1 s with a fake clock. The method and window are Ward's (`docs/security/`, T6); the test reads the window from the same constant |
+| AUTH-APR-04 | `amr` timestamps: the newest entry counts (a refreshed token keeps the old sign-in time) | follows AUTH-APR-03 | whether `amr` timestamps stay fixed across refreshes is **to verify** (§1.7) |
+| AUTH-APR-05 | Deploy context `deploy-preview`, `branch-deploy`, `dev` or missing | refused | zero GitHub calls and zero Auth-server calls |
+| AUTH-APR-06 | `CONSOLE_COMMITS_ENABLED` unset, `"false"`, `"1"`, `"TRUE"` | refused | only the exact string `"true"` passes; zero GitHub calls |
+| AUTH-APR-07 | Credit budget below 30 (D-004) | refused | zero GitHub calls |
+| AUTH-APR-08 | Role `user`, or no token | 403 / 401 | zero GitHub calls and the proposal is untouched |
+| AUTH-APR-09 | The job MAC (valid) sent as authority to approve | rejected | |
+| AUTH-APR-10 | Proposal changed after the lead saw the diff (diff hash differs) | refused | |
+| AUTH-APR-11 | Allow-list and secret scan re-run at approve time, with the stored proposal tampered in Blobs | refused | list in §1.2 |
+| AUTH-APR-12 | Two concurrent approves | exactly **one** commit | |
+| AUTH-APR-13 | A GitHub or Auth-server error never echoes upstream text or a token in the response or logs | | |
+
+#### AUTH-JOB: the background job identity
+
+Job identity: a record `{jobId, userId, role: "super_admin", verifiedAt, mac}` MACed with `JOB_HMAC_KEY`, valid for 300 s (auth.md §8).
+
+| Id | Case | Expected |
+|---|---|---|
+| AUTH-JOB-01 | Valid record and header MAC, `verifiedAt` 299 s old | accepted, job claimed once |
+| AUTH-JOB-02 | `verifiedAt` 301 s old | rejected (expired) |
+| AUTH-JOB-03 | Forged MAC; MAC made with another key; one byte flipped; empty; missing header | rejected |
+| AUTH-JOB-04 | Any of `userId`, `role`, `verifiedAt`, `jobId` edited in Blobs after enqueue | rejected |
+| AUTH-JOB-05 | Record role `user`; record role anything but `super_admin` | rejected |
+| AUTH-JOB-06 | Stored MAC valid but the **header** MAC differs, or the reverse | rejected |
+| AUTH-JOB-07 | A valid **bearer token** (even `super_admin`) and no MAC | rejected: the token is never authority for `agent-run` |
+| AUTH-JOB-08 | `JOB_HMAC_KEY` unset or shorter than 32 bytes | 500, no job runs |
+| AUTH-JOB-09 | Same delivery twice (Netlify retry) | runs once (ETag-conditional claim) |
+| AUTH-JOB-10 | The token that created the job has expired or been signed out by the time the job runs | job still runs within the window; it can only write a proposal |
+| AUTH-JOB-11 | MAC comparison is constant-time | review item for Ward (a unit test cannot show timing); the code must use `timingSafeEqual` |
+| AUTH-JOB-12 | Canonical JSON: the same fields in another key order give the same MAC | |
+
+#### AUTH-SCAN: the `dist/` secret scan
+
+Runs on a fixture directory and, once, on a real `npm run build` in which a secret is planted (the build must exit non-zero).
+
+| Id | Case | Expected |
+|---|---|---|
+| AUTH-SCAN-01 | `sb_secret_EXAMPLE…` in a `.js`, `.html`, `.json`, `.map` or `.webmanifest` file | **fail** |
+| AUTH-SCAN-02 | A JWT whose payload (base64url) has `"role":"service_role"`, header HS256, in a minified one-line bundle | **fail** |
+| AUTH-SCAN-03 | `sk-ant-…`, `github_pat_…`, `ghp_…`, `BEGIN PRIVATE KEY` | fail |
+| AUTH-SCAN-04 | The **value** of `JOB_HMAC_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `ANTHROPIC_API_KEY` when set in the build environment (minimum length to avoid noise) | fail |
+| AUTH-SCAN-05 | `sb_publishable_EXAMPLE…` and `https://<ref>.supabase.co` | **pass** (public by design) |
+| AUTH-SCAN-06 | A legacy `anon` JWT | open: public by design, but the lead disables legacy keys (auth.md §14). Ward decides pass or fail; the test records the decision |
+| AUTH-SCAN-07 | The scan reads the built `dist/`, not `src/`, and exits non-zero so the Netlify build fails | |
+| AUTH-SCAN-08 | The failure message names the file and the pattern, never the secret value | |
+| AUTH-SCAN-09 | A clean build passes (no false positive on the real `dist/`) | |
+
+#### AUTH-RED and AUTH-SW
+
+| Id | Case | Expected |
+|---|---|---|
+| AUTH-RED-01 | `redirectTo` / `emailRedirectTo` built by our code | exactly `<origin>/auth/callback` or `<origin>/auth/confirm`; no query, no fragment |
+| AUTH-RED-02 | Attempts: other host, suffix trick (`https://site.example.evil.example`), `@` userinfo, `http:`, backslashes, tab, CR/LF, `javascript:`, `//evil`, a 3 000-character URL | rejected |
+| AUTH-RED-03 | `next` / return-to: `https://evil.example`, `//evil.example`, `/\evil.example`, `/%2f%2fevil.example`, `/%5cevil.example`, `javascript:` | falls back to `/`; same-origin paths such as `/console/` are kept |
+| AUTH-RED-04 | The allow-list text the lead pastes into Supabase (kept in the repo as a lint input) | has no `**`, no preview wildcard, no `http:` except localhost, no foreign origin |
+| AUTH-SW-01 | The service worker never answers or caches `*.supabase.co`, `accounts.google.com`, `/api/*`, non-GET requests, or a URL with `code`, `token_hash`, `access_token`, `refresh_token`, `error_description` | model: `knowledge/mobile-pwa-expert/examples/03-auth-safe-service-worker`; the same assertions run against the real `public/sw.js` |
+| AUTH-SW-02 | After sign-in, Cache Storage holds only the shell and Open-Meteo caches | |
+
+The route names are one open point: Ellis's design (auth.md §7, D-007) says `/auth/callback` and `/auth/confirm`; Wren's flows say `/auth/new-password` and the redirect example in `knowledge/supabase-auth-engineer` says `/auth/reset`. These tests use Ellis's names and move when the three agree.
+
+### 1.4 Database tests: `public.profiles` and RLS (`AUTH-RLS`)
+
+Run in PGlite against `supabase/migrations/*.sql` plus a small shim for `auth.users`, the `anon` and `authenticated` roles and `auth.uid()`. Each case is run as the Data API would: role switched with `set local role`, verified claims in `request.jwt.claims`, rolled back after.
+
+| Id | Case | Expected |
+|---|---|---|
+| AUTH-RLS-01 | Insert into `auth.users` | a `profiles` row with role **`user`** (trigger default) |
+| AUTH-RLS-02 | Sign-up with `{"role":"super_admin"}` in `raw_user_meta_data` and in `raw_app_meta_data` | still `user` (metadata ignored) |
+| AUTH-RLS-03 | User A selects | only A's row; B's row is invisible, also by `where id = B` |
+| AUTH-RLS-04 | A token carrying a forged `user_metadata.role` | no extra rows |
+| AUTH-RLS-05 | `authenticated` token with no `sub` | no rows |
+| AUTH-RLS-06 | `anon` select | denied (`42501`), or no rows |
+| AUTH-RLS-07 | The owner runs `update public.profiles set role = 'super_admin'` for their own row, and for all rows | **denied** (`42501`: grant revoked and no policy); role unchanged |
+| AUTH-RLS-08 | `insert` (including an explicit `role = 'super_admin'`), `delete`, `truncate` as `authenticated` and as `anon` | denied |
+| AUTH-RLS-09 | `public.handle_new_user()` called as a client | denied (execute revoked) |
+| AUTH-RLS-10 | The trigger function is `security definer` with `search_path` empty and uses schema-qualified names | catalog query; a version without `set search_path = ''` fails sign-up in the real service, so this is also asserted by a sign-up insert that must succeed |
+| AUTH-RLS-11 | RLS is enabled on **every** table in `public`; the only policy on `profiles` is one `SELECT` for `authenticated` using `(select auth.uid()) = id` | catalog query, so a new table without RLS fails the suite |
+| AUTH-RLS-12 | The `role` check constraint refuses any value but `user` and `super_admin` | |
+| AUTH-RLS-13 | Delete the auth user | the profile is deleted (cascade) |
+| AUTH-RLS-14 | The lead's one-time promotion, as the migration owner role (the SQL editor), works, and the promoted user then reads `super_admin` | |
+| AUTH-RLS-15 | **Expect-fail:** `EXTRA_SQL=broken-policy.sql` (an `update` grant plus an "update own row" policy, the example in Supabase's managing-user-data guide) makes AUTH-RLS-07 (both cases) and AUTH-RLS-11 (one policy only) fail; 3 of 15 tests failed on 2026-12-11 | proves the suite bites; its row in `knowledge/run-all-examples.sh` is an expect-fail check |
+| AUTH-RLS-16 | After the real migration is applied to the **real project**, read-only catalog queries (`role_table_grants`, `pg_policies`) show the same grants and policies | **manual, once** (§1.7): PGlite does not have Supabase's default privileges |
+
+### 1.5 End-to-end auth flows (Playwright, Supabase mocked)
+
+Every request to `https://*.supabase.co/**` is answered by a route mock (wildcard, because a Deploy Preview build holds the real project ref; Free has no env scopes, D-004). A catch-all route aborts and records any other off-origin request, and each test ends with `expect(blocked).toEqual([])`. A test that proves the guard itself bites sends a request to an unmocked host and expects it to be recorded. A session is **seeded** into `localStorage` with a fake token, never saved from a real sign-in (Playwright warns against committing browser state files: <https://playwright.dev/docs/auth>). The clock is pinned.
+
+Acceptance criteria from `docs/design/ux/auth-flows.md` §8, and where each is tested:
+
+| AC | What | Test |
+|---|---|---|
+| A1 | Signed out at launch: no auth alert, sheet or banner; **no request to Supabase**; the forecast loads | example 04 |
+| A2 | Paste works, right `autocomplete`, no `autocomplete="off"` | example 04 (a real `Control+V`; fails against `BROKEN=paste`, `BROKEN=autocomplete`) |
+| A3 | Sign-up and reset look the same for a known address, an unknown one and a per-address email limit | example 04 |
+| A4 | Wrong credentials: one alert, never says which part | example 04 |
+| A5 | Tab stays in the sheet, Esc closes, focus returns to Account | `knowledge/ux-designer-apple-hig/examples/03-targets-focus-and-sheet`, repeated in the build suite for each auth view |
+| A6 | Invalid email: focus, `aria-invalid`, `aria-describedby` | example 04 |
+| A7 | Supabase unreachable: the forecast works; the Agents page shows only "unavailable" and nothing from the console | example 04 |
+| A8 | `user` gets 403: only the denied screen, no console content | example 04 |
+| A9 | Expired refresh token → expired panel, **Approve not retried**; network failure only → stays signed in | build phase: mock `grant_type=refresh_token` with `refresh_token_not_found`, then with an aborted request |
+| A10 | Callback with an expired code or with no verifier: the right screen, `code` gone from the URL | example 04 (no-verifier case; PKCE proven by SHA-256 of the verifier) and build phase (expired code) |
+| A11 | Google button: exact label, `G` hidden from assistive technology, ≥ 44 px, same width as Sign in, each theme | example 04 (light), build phase (every theme) |
+| A12 | 200 % text and the Spanish deck at 320 px: no truncation, no sideways scroll | build phase, `page.setViewportSize` 320 px with a larger root font size |
+| A13 | No auth string says "safe", "log in", `!`, or whether an account exists | `node lint-copy.mjs` from `knowledge/ux-designer-apple-hig/examples/02-copy-deck-lint`, run on every copy change |
+
+More flows to cover in the build phase: sign-up then **check your email** (focus on the heading, the resend cool-down is not announced every second); the email code form (`verifyOtp`, auth.md §7); `/auth/confirm` verifies only behind a button tap; the reset flow end to end including `PASSWORD_RECOVERY` timing (**to verify**); Google `access_denied` and `provider_disabled`; the re-auth dialog at Approve (the proposal survives a Google redirect); sign out sends scope `local`, sign out everywhere `global`; a signed-in `user` never sees the "Open the Agents page" link (a hint only, so the server check is what is tested).
+
+**Asserted on every sign-in test:** requests carry the **publishable** key and no header or body contains `sb_secret_` or `service_role`; the token reaches `/api/*` only as `Authorization: Bearer`, with no cookie; `redirect_to` is exactly the allow-listed URL; a PKCE `code_challenge` is sent and the `code_verifier` hashes to it.
+
+**Accessibility in every auth state (axe):** sign in idle, field errors, wrong credentials, create account, forgot password, check your email, unavailable, signed in, Agents (200, 403, 401 expired, unreachable), callback (confirmed, other browser, expired), the re-auth dialog; each in light and dark. Tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`.
+
+### 1.6 Device pass for auth (per release, until every cell is filled)
+
+The matrix is Pip's (`knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md` §8): 14 rows covering iPhone Safari and Home Screen app, Android Chrome and WebAPK, email and password, Continue with Google, sign-up with the emailed code and with the link, reset with the code, a `?code=` with no verifier, airplane mode at `/auth/callback`, Cache Storage contents, and offline after sign-out. Every cell is **unconfirmed** today. Record the device, OS and browser version for each row in `tests/reports/auth-devices-<date>.md`. If Google sign-in cannot finish inside the iPhone Home Screen app, the fallback is Pip's (hide the button in standalone on iOS, offer email and password); that needs the lead's and Wren's agreement and is **not** done before the pass.
+
+### 1.7 Live checks (by hand, once, never in CI)
+
+The mocks assume things that no page read confirms. Before the commit path is enabled, someone runs these against a **throwaway** Supabase project (never the production project, never the lead's account; no secret key is created) and writes the results to `tests/reports/auth-live-checks-<date>.md`:
+
+1. `GET /auth/v1/user` with a token from a session that was then signed out: does it answer `session_not_found` (feeds `AUTH-APR-01`)?
+2. The real `aud` of an access token: string or array (`AUTH-API-06`).
+3. Do `amr` timestamps stay fixed across a refresh (`AUTH-APR-04`)?
+4. What `signUp` returns for an address that already has an account, and whether `email_not_confirmed` needs the right password first (Wren's verify list, AC-A3 and AC-A4).
+5. Record one real response of each kind into `tests/fixtures/` (token, error bodies, `recover`, `signup`).
+6. After the migration: `role_table_grants` and `pg_policies` on `public.profiles` (`AUTH-RLS-16`).
+7. The JWKS URL lists the ES256 key, and the guard accepts a real token (`AUTH-API-14` with a real project).
+
+### 1.8 Threats to test ids (for `docs/security/`)
+
+| Threat | Test ids |
+|---|---|
+| Account takeover (credential stuffing, linking, unconfirmed email) | Supabase's own limits are not ours to test; `AUTH-API-20` (old cookie ignored), AC-A3 and AC-A4 (no enumeration), live check 4 |
+| OAuth redirect abuse, open redirect | `AUTH-RED-01..04`, A10, PKCE proof in example 04 |
+| Role escalation (metadata, profiles write, forged claim, `search_path`) | `AUTH-RLS-02..15`, `AUTH-API-11..15` |
+| Token theft by XSS from `localStorage` | `AUTH-SCAN-*`, "model output renders as text" (§1.2), the CSP header test (Penny), the allow-list denies `src/auth/**` |
+| Token replay after sign-out | `AUTH-APR-01..04`, `AUTH-API-15`; the window with `standard` routes is accepted and documented |
+| Supabase paused or down | `AUTH-API-16..18`, A7 |
+| Leaked or configured secret key | `AUTH-ENV-01..07`, `AUTH-SCAN-01..02` |
+| Jobs outliving the token | `AUTH-JOB-01..12`, `AUTH-APR-09` |
 
 ## 2. Accessibility target: WCAG 2.2 AA
 
@@ -49,22 +252,22 @@ WCAG 2.2 is the current W3C recommendation; new criteria compared with 2.1 that 
 | **2.5.7 Dragging Movements** | AA | The swipeable 5-day strip and hourly chart need tap/button alternatives (prev/next buttons) |
 | **2.5.8 Target Size (Minimum)** | AA | Targets ≥ **24 × 24 CSS px** (or spaced); we use **≥ 44 × 44** for the main controls, which is comfortable on phones |
 | **3.2.6 Consistent Help** | A | Help/"About the score" link in the same place on every page |
-| **3.3.7 Redundant Entry** | A | Remember the selected beach; don't make users re-pick |
-| **3.3.8 Accessible Authentication (Minimum)** | AA | Console login: allow paste and password managers; no cognitive puzzles |
+| **3.3.7 Redundant Entry** | A | Remember the selected beach; don't make users re-pick. In the sign-in sheet the email typed earlier is kept between views |
+| **3.3.8 Accessible Authentication (Minimum)** | AA | Sign-in, create account and reset: allow paste and password managers; no cognitive puzzles; **Continue with Google** is the alternative that needs no password (§2.2) |
 
 Plus the classics that bite weather apps:
 
-- **Colour is never the only signal (1.4.1):** the score uses colour **plus** the text label (Great/Good/Fair/Poor) and the number; advisories use an icon **plus** text.
-- **Contrast (1.4.3 / 1.4.11):** text ≥ 4.5:1 (≥ 3:1 for large text), and chart lines/score-ring/focus indicators ≥ 3:1 against adjacent colours. Check the "sandy" palette in both light and dark mode, and in **bright sunlight** (on the beach!): prefer a high-contrast palette.
+- **Colour is never the only signal (1.4.1):** the score uses colour **plus** the text label (Great/Good/Fair/Poor) and the number; advisories use an icon **plus** text; form errors use an icon **plus** text.
+- **Contrast (1.4.3 / 1.4.11):** text ≥ 4.5:1 (≥ 3:1 for large text), and chart lines/score-ring/focus indicators ≥ 3:1 against adjacent colours. Check the "sandy" palette in both light and dark mode, and in **bright sunlight** (on the beach!): prefer a high-contrast palette. The Google button keeps Google's own colours, so check them separately in both themes.
 - **Charts (1.1.1):** every chart (hourly score, wind, waves) has a **text/table alternative** ("Best 9 am–1 pm; rain 60 % after 3 pm") and is not a canvas-only image. SVG with `role="img"` + `aria-label`, or a visually hidden data table.
 - **Units read correctly:** "82°F" is read inconsistently by screen readers; use `<abbr title="degrees Fahrenheit">°F</abbr>` or visually hidden text, and spell out "miles per hour" in labels.
 - **Reflow and zoom (1.4.10 / 1.4.4):** works at 320 CSS px width and 200 % text; **don't disable pinch-zoom** in the viewport meta.
 - **Motion:** respect `prefers-reduced-motion` (no animated waves for those users).
 - **Language:** `<html lang="en">`, and `lang="es"` on any Spanish copy (a large share of South Florida speaks Spanish; i18n is a good v2 candidate).
-- **Status messages (4.1.3):** "Updated 7:42 am", "You're offline: showing the last forecast" and errors go in an `aria-live="polite"` region; chat streaming output in a live region that announces **complete sentences or the finished message**, not every token (use `aria-busy="true"` while streaming).
-- **Forms:** the beach picker is a native `<select>` or an accessible combobox with a `<label>`; the console chat input has a visible label; the "Approve & deploy" button is a real `<button>` behind a confirmation dialog (focus-trapped `<dialog>`, Esc closes, focus returns).
+- **Status messages (4.1.3):** "Updated 7:42 am", "You're offline: showing the last forecast" and errors go in an `aria-live="polite"` region; chat streaming output in a live region that announces **complete sentences or the finished message**, not every token (use `aria-busy="true"` while streaming). Auth screens have one polite `status` and one `alert` region per view, present in the DOM before they fill.
+- **Forms:** the beach picker is a native `<select>` or an accessible combobox with a `<label>`; the console chat input has a visible label; the "Approve & deploy" button is a real `<button>` behind a confirmation dialog (focus-trapped `<dialog>`, Esc closes, focus returns). Auth fields have visible labels (no placeholder-as-label), the right `autocomplete`, errors tied with `aria-describedby`, and a Show password button of at least 44 px.
 - **Diff view:** use semantic markup (`<ins>`/`<del>` or a table with headers) and don't rely on red/green alone (prefix lines with +/−).
-- **Standalone PWA:** there's no browser back button, so provide in-app navigation and handle the Android back gesture via history state.
+- **Standalone PWA:** there's no browser back button, so provide in-app navigation and handle the Android back gesture via history state. Every auth sheet has Close and every landing page has "Back to the forecast".
 
 ### 2.1 Manual accessibility checks per release
 
@@ -74,20 +277,37 @@ Plus the classics that bite weather apps:
 4. High contrast / forced colours (Windows) for the console on desktop.
 5. Reduced motion on.
 
+### 2.2 Manual checks for the sign-in screens (SC 3.3.8 and friends)
+
+Axe cannot show that a password manager fills a form. Per release, in `tests/reports/a11y-<date>.md`:
+1. **Password managers:** iOS Passwords (Safari and the Home Screen app), Chrome's manager on Android, and one third-party manager each offer to fill and to save on sign-in, create account and set-new-password. Check `autocomplete="username"` on the sign-up email (Wren's verify item).
+2. **Paste** into every field with the system clipboard, on desktop and on a phone.
+3. **VoiceOver and TalkBack:** the sheet announces its heading when it opens; errors are read when focus lands on the field; "Signing in…" and "You're signed out." are announced without moving focus; the Google button reads "Continue with Google" with no stray "G".
+4. **Keyboard:** Tab order matches `auth-flows.md` §4; Esc closes the sheet and focus returns to Account; no focus is hidden under the on-screen keyboard or a sticky bar (2.4.11).
+5. 200 % text and the Spanish deck at 320 px on every auth screen (A12).
+6. If CAPTCHA is ever switched on: which provider mode passes 3.3.8 is **to verify** first (Wren).
+
 ## 3. Definition of done (every PR from an agent)
 
-- [ ] Unit tests for new logic; e2e updated if UI flows change; axe has no serious/critical issues.
+- [ ] Unit tests for new logic; e2e updated if UI flows change; axe has no serious/critical issues, **in every auth state a change touches**.
 - [ ] No new secrets or env reads in `src/**`; allow-list respected.
-- [ ] Copy for any new score reason/advisory reviewed (plain language, no "safe to swim").
+- [ ] A new or changed `/api/*` route is in the 401/403 matrix (`AUTH-API-00` fails otherwise), and calls the one guard first.
+- [ ] A change to `supabase/**`, the guard, the allow-list, the scan or the service worker updates its `AUTH-*` tests, and Ward reviews it.
+- [ ] No test calls the real Claude, GitHub or Supabase; no real token or `storageState` file is committed.
+- [ ] Copy for any new score reason/advisory/auth string reviewed (plain language, no "safe to swim"; `lint-copy.mjs` passes).
 - [ ] Works offline (or degrades with a clear message).
 - [ ] Deploy Preview checked on a phone-sized viewport.
+- [ ] **Before `CONSOLE_COMMITS_ENABLED` is set to `true`** (if D-007 is accepted): `AUTH-API`, `AUTH-ENV`, `AUTH-APR`, `AUTH-JOB`, `AUTH-SCAN`, `AUTH-RED` and `AUTH-RLS` are green, the live checks in §1.7 are written up, and the security expert has signed off.
 
 ## Sources
 
-- W3C WAI, What's new in WCAG 2.2: <https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/> · WCAG 2.2: <https://www.w3.org/TR/WCAG22/>
+- W3C WAI, What's new in WCAG 2.2: <https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/> · WCAG 2.2: <https://www.w3.org/TR/WCAG22/> · Understanding SC 3.3.8: <https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html>
 - Lighthouse releases (PWA category removed in v12): <https://github.com/GoogleChrome/lighthouse/releases> · Chrome, Revisiting installability criteria: <https://developer.chrome.com/blog/update-install-criteria>
 - MDN, PWA best practices: <https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Best_practices>
 - MDN, ARIA live regions: <https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions>
-- Playwright: <https://playwright.dev/docs/intro> · axe-core for Playwright: <https://github.com/dequelabs/axe-core-npm/tree/develop/packages/playwright> · Vitest: <https://vitest.dev/>
+- Playwright: <https://playwright.dev/docs/intro> · Mock APIs: <https://playwright.dev/docs/mock> · Authentication (do not commit browser state): <https://playwright.dev/docs/auth> · Accessibility testing: <https://playwright.dev/docs/accessibility-testing> · axe-core for Playwright: <https://github.com/dequelabs/axe-core-npm/tree/develop/packages/playwright> · Vitest: <https://vitest.dev/>
 - Netlify CLI local development: <https://docs.netlify.com/api-and-cli-guides/cli-guides/local-development/>
 - Open-Meteo docs (fixtures and variable names): <https://open-meteo.com/en/docs>, <https://open-meteo.com/en/docs/marine-weather-api>
+- Supabase (the design under test): JWTs and JWKS <https://supabase.com/docs/guides/auth/jwts> · claims <https://supabase.com/docs/guides/auth/jwt-fields> · signing keys <https://supabase.com/docs/guides/auth/signing-keys> · PKCE <https://supabase.com/docs/guides/auth/sessions/pkce-flow> · redirect URLs <https://supabase.com/docs/guides/auth/redirect-urls> · Row Level Security <https://supabase.com/docs/guides/database/postgres/row-level-security> · managing user data <https://supabase.com/docs/guides/auth/managing-user-data> · API keys <https://supabase.com/docs/guides/api/api-keys> · error codes <https://supabase.com/docs/guides/auth/debugging/error-codes>
+- PGlite (Postgres in WASM): <https://pglite.dev/> · jose: <https://github.com/panva/jose> · RFC 7636 (PKCE): <https://www.rfc-editor.org/rfc/rfc7636>
+- Design and plan: [`architecture/auth.md`](architecture/auth.md) · [`design/ux/auth-flows.md`](design/ux/auth-flows.md) · [`04-agent-console.md`](04-agent-console.md) §5.2 · `docs/security/` (Ward, in progress) · `knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md`

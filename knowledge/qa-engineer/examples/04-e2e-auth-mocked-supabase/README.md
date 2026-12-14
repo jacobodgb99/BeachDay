@@ -1,0 +1,49 @@
+# 04 · End-to-end sign-in with Supabase mocked at the network layer
+
+Part of the **Proposed** D-007 design (Supabase Auth, not accepted). Nothing here talks to a real Supabase project, Google, Claude or GitHub.
+
+**What good looks like:** the real `@supabase/supabase-js` (2.120.0, bundled for the browser) runs in a tiny stand-in app (`site/`, not the production UI). Playwright answers every request to `https://abcdefghijklmnop.supabase.co/**` and `/api/agents` from route mocks, and aborts and records any other off-origin request. The suite asserts the acceptance criteria of `docs/design/ux/auth-flows.md` §8 against the real copy deck (`../../../ux-designer-apple-hig/examples/02-copy-deck-lint/copy.auth.en.json`, so a reworded or renamed string fails here).
+
+Sources: Playwright mocking <https://playwright.dev/docs/mock>, Playwright authentication ("We strongly discourage checking [browser state files] into private or public repositories", <https://playwright.dev/docs/auth>), axe <https://playwright.dev/docs/accessibility-testing>, WCAG 2.2 SC 3.3.8 <https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html>, PKCE flow <https://supabase.com/docs/guides/auth/sessions/pkce-flow>, RFC 7636 (S256) <https://www.rfc-editor.org/rfc/rfc7636#section-4.2>.
+
+## Files
+- `build.mjs`: bundles supabase-js into `node_modules/.vendor/supabase.js` (git-ignored, about 220 KB). Run by the webServer command.
+- `server.mjs`: static server. `BROKEN=paste|autocomplete|1` injects the classic 3.3.8 mistakes.
+- `site/`: stand-in for `src/auth` plus screens (`app.js` account sheet, `agents.js`, `callback.js`). It uses `flowType: 'pkce'` and `textContent` only.
+- `tests/supabase-mock.ts`: the fixture (Supabase routes, `/api/agents` route, catch-all abort, pinned clock, axe helper).
+- `tests/auth.spec.ts`: 21 test runs: 17 behaviour tests plus 2 axe tests that each run in light and dark.
+
+## Run
+From `knowledge/`:
+```bash
+npx playwright test -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts --trace off
+BROKEN=1 npx playwright test -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts --trace off   # must FAIL (exit 1)
+```
+Result when written (2026-12-11, Playwright 1.63, Chromium, Pixel 7 profile): **21 passed**; with `BROKEN=1`: **1 failed, 20 passed**, exit 1 (the AC-A2 paste and autocomplete test). WebKit (the iPhone project) is not run: the container has no WebKit.
+
+## Mutation checks (each one broke the stand-in on purpose; the named test failed, then the file was restored)
+| Mutation | Test that failed |
+|---|---|
+| `BROKEN=paste` (paste blocked) | AC-A2 |
+| `BROKEN=autocomplete` (`autocomplete="off"`) | AC-A2 |
+| `flowType: 'implicit'` | "redirect uses the exact allow-listed URL and a real S256 challenge" |
+| Agents page sends no `Authorization` header | AC-A8 |
+| "Sign out" uses scope `global` | "log out sends scope local" |
+| A per-address email limit shown as an error | AC-A3 |
+| `/auth/callback` leaves `?code=` in the URL | AC-A10 and the PKCE test |
+| Sign-in alert says a different thing for `invalid_credentials` | AC-A4 |
+
+A first attempt at the AC-A3 mutation **survived** (only the app's condition was changed, and a second guard in `classify()` still hid the error). It only failed once both were changed. Lesson: a mutation that survives may mean the code has two guards, not that the test is weak. Check which.
+
+## What the mocks assume (not recorded from a live project)
+- Request shapes (`POST /auth/v1/token?grant_type=password`, `…/recover`, `…/signup`, `…/logout?scope=…`, `GET …/authorize`, `POST …/token?grant_type=pkce` with `auth_code` and `code_verifier`) were read off the supabase-js and auth-js 2.120.0 behaviour in the browser, not from a live project.
+- Error bodies use the fields auth-js parses (`code`, `error_code`, `msg`). **Record one real response of each kind from a throwaway project by hand** before relying on the exact shape (same rule as the Open-Meteo fixtures).
+- What `signUp` returns for an address that already has an account is not documented on the pages read (Wren's verify list). The mock's `existing` mode is a guess; the test only proves **our screen** is identical for both.
+
+## Lessons
+- **A fixed clock keeps tokens valid.** `page.clock.setFixedTime` pins `Date.now()`, so a seeded session with `expires_at = now + 900 s` never triggers a refresh and no refresh call needs mocking.
+- **Seed a session with `context.addInitScript`** writing `sb-<ref>-auth-token` to `localStorage`; never save a real `storageState` file (it would hold a real token).
+- **CORS preflight:** the browser sends `OPTIONS` to `*.supabase.co` for the `apikey` and `authorization` headers. The mock answers it and echoes `access-control-request-headers`.
+- **The library hides a missing verifier.** A `?code=` with no stored verifier makes no network call and, with `detectSessionInUrl: false`, no error; only an explicit `exchangeCodeForSession` throws `AuthPKCECodeVerifierMissingError`. The callback test asserts that no `/token` request is made.
+- **PKCE is provable in a test:** SHA-256 of the `code_verifier` sent at exchange, base64url-encoded, must equal the `code_challenge` sent at `/authorize`.
+- **Redundant entry works against a naive test:** the email typed earlier is kept (WCAG 3.3.7), so a test that expects an empty field after switching views is wrong.

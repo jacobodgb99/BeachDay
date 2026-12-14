@@ -16,6 +16,8 @@ export const DENY = [
   "src/pwa/**",
   // sign-in code and pages, which hold tokens, PKCE verifiers and one-time codes (D-007, Proposed)
   "src/auth/**", "public/auth/**", "supabase/**",
+  // the guard's contract: type-only for Functions, but loosening it would weaken compile-time checks on the guard
+  "src/types/auth.ts",
   // the rules themselves
   "docs/decisions.md", "docs/security/**", "tests/security/**",
 ];
