@@ -19,5 +19,5 @@ export default guarded(async (req) => {
 export const config: Config = {
   path: ["/api/proposals/:id", "/api/proposals/:id/approve", "/api/proposals/:id/reject"],
   method: ["GET", "POST"],
-  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ["ip", "domain"] },
+  rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ["ip", "domain"] },
 };

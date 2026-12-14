@@ -38,6 +38,9 @@ test("config: one file serves the proposals routes, POST/GET, rate limit within 
   assert.deepEqual(config.path, ["/api/proposals/:id", "/api/proposals/:id/approve", "/api/proposals/:id/reject"]);
   assert.deepEqual(config.method, ["GET", "POST"]);
   assert.ok(config.rateLimit && config.rateLimit.windowSize! <= 180);
+  // security-expert's rule (docs/security/console-rules.md): 20 requests per 60 s on proposals.mts, incl. Approve
+  assert.equal(config.rateLimit!.windowLimit, 20);
+  assert.equal(config.rateLimit!.windowSize, 60);
 });
 
 test("approve refuses outside production (D-003)", async () => {

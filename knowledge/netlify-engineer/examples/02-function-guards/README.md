@@ -14,7 +14,7 @@ Sources:
   - `assertSupabasePublicPair(env)` runs for auth Functions (`auth: true`). `VITE_SUPABASE_URL` must be exactly `https://<ref>.supabase.co` and `VITE_SUPABASE_PUBLISHABLE_KEY` must start `sb_publishable_`. That catches a pasted legacy JWT or secret key.
   - `supabaseProjectOrigin(raw)` is the shared URL check. Example 04 uses the same function at build time.
   - `assertDirectAnthropic(env)` (refuse when `ANTHROPIC_BASE_URL` is set or our key is missing), `assertProduction(context)` (D-003), `json()` and the `guarded()` wrapper. Order: forbidden secrets, public pair, Anthropic, production, handler. The token and role check (`requireSuperAdmin`, agent-console-engineer) runs inside the handler, after these.
-- `approve.ts`: the shape of `netlify/functions/proposals.mts`. One file serves `GET /api/proposals/:id`, `…/approve` and `…/reject`, so it uses **one** rate-limit rule: `rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ["ip","domain"] }`.
+- `approve.ts`: the shape of `netlify/functions/proposals.mts`. One file serves `GET /api/proposals/:id`, `…/approve` and `…/reject`, so it uses **one** rate-limit rule: `rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ["ip","domain"] }`.
 - `guards.test.ts`: 10 tests with a fake `Context` and clearly fake keys.
 
 ## Run
