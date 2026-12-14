@@ -121,12 +121,12 @@ Facts that shape the choice:
 **C.**
 - The browser signs in at Supabase with `@supabase/supabase-js`, using the **publishable key** and `flowType: 'pkce'`.
 - Every Netlify Function checks the bearer access token on every request: ES256 only, JWKS signature, `exp`, `iss`, `aud`, `role`. It then reads `public.profiles.role` **with the caller's own token** under RLS, and requires `super_admin`.
-- Approve also checks the token with the Auth server and requires a recent sign-in. Ward sets the method.
+- Approve also checks the token with the Auth server and requires a recent sign-in: the latest `amr` timestamp from a password, OAuth or MFA sign-in at most 600 s old (`REAUTH_WINDOW_S`), decided by the security expert in [`security/console-rules.md`](security/console-rules.md) §1.1. If the lead turns MFA on, Approve also requires `aal2`.
 - The role is never taken from the token, `user_metadata` or the browser. No custom access-token hook.
 - No Supabase secret key or `service_role` key is ever set. Functions fail closed if one is.
 - Background jobs trust a record MACed with `JOB_HMAC_KEY` at enqueue.
-- Email confirmation and reset are code-first (6-digit OTP), with a verify-only link to our own origin.
-- The redirect allow-list is exact (`/auth/callback`, `/auth/confirm`, localhost), with no Deploy Preview wildcard.
+- Email confirmation and reset are code-first (an emailed one-time code; length and lifetime to verify in the dashboard), with a verify-only link to our own origin that strips `token_hash` from the URL after use.
+- The redirect allow-list is exactly the two production URLs (`/auth/callback`, `/auth/confirm`): no wildcard and no Deploy Preview entry. A `**` host pattern is a **verified** open redirect to any host, and Supabase accepts any path on the Site URL's host anyway (security expert, from the Auth server's source; [`security/console-rules.md`](security/console-rules.md) §9).
 
 ### Consequences
 
@@ -142,7 +142,19 @@ Facts that shape the choice:
 - **D-006 is not affected.** Claude is still billed directly to Anthropic. The Supabase secret-key guard sits next to the `ANTHROPIC_BASE_URL` guard.
 - **Credits (D-004):** no change from auth itself. Supabase is billed separately, and sign-in and sign-up never touch a Function. The build is one batched production deploy (15 credits) after acceptance.
 - **Tests:** the 401/403 matrix, RLS tests, the job MAC, the secret-key guard and the `dist/` scan cases (doc 05, Tess).
-- **Lead decisions still open:** MFA (TOTP, free) for `super_admin`; open sign-up and CAPTCHA; the SMTP provider; the 15-minute JWT expiry.
+- **Lead decisions still open:** see below.
+
+### Open questions for the lead
+
+Not decided by this draft. Threat ids are the security expert's ([`security/threat-model.md`](security/threat-model.md)); full table in [`architecture/auth.md`](architecture/auth.md) §15.
+
+1. **MFA (`aal2`) for `super_admin`.** Without it **TH-03 is High**: whoever controls the lead's mailbox (password reset) or Google account controls `main`. The security expert recommends TOTP (free) required at Approve before commits are first enabled. Declining means recording it as an accepted risk with this decision.
+2. **A separate origin for the console.** **TH-11 is High:** approved `src/**` code runs on the same origin as `/console/` and can read the lead's access and refresh tokens from `localStorage`. The security expert recommends its own origin (for example a second Netlify project); that would need its own decision record (D-001 shape, D-004 credits). Keeping one origin means recording the accepted risk here.
+3. **Turn off "Allow new users to sign up"?** **TH-19:** any signed-up stranger can send validly signed tokens, and each refused `/api/*` call still spends Netlify credits against D-004's cap. Recommended off until a user feature needs accounts.
+4. **Minimum password length 15** (proposed; OWASP calls shorter passwords weak without MFA).
+5. Also open: CAPTCHA (proposed off), the SMTP provider, the 15-minute JWT expiry (the security expert confirmed it).
+
+The security expert's release gate needs 1 and 2 recorded, each done or accepted as a risk, before `CONSOLE_COMMITS_ENABLED` is first set ([`security/console-rules.md`](security/console-rules.md) §11).
 
 ### Sources
 
@@ -153,12 +165,15 @@ Facts that shape the choice:
 - Supabase managing user data (user metadata is user-editable; trigger): <https://supabase.com/docs/guides/auth/managing-user-data>
 - Supabase redirect URLs: <https://supabase.com/docs/guides/auth/redirect-urls> · Login with Google: <https://supabase.com/docs/guides/auth/social-login/auth-google>
 - Supabase rate limits: <https://supabase.com/docs/guides/auth/rate-limits>
+- Supabase general configuration ("Allow new users to sign up"): <https://supabase.com/docs/guides/auth/general-configuration>
+- Supabase Auth server source (session check on `GET /user`, `amr` timestamps, redirect matching), read by the security expert: <https://github.com/supabase/auth>
 - Supabase production checklist (Free-plan pausing): <https://supabase.com/docs/guides/deployment/going-into-prod>
 - Netlify rate limiting: <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/> · Functions env vars: <https://docs.netlify.com/build/functions/environment-variables/>
 
 ### Review checklist
 
-- [ ] security-expert: threat model and console rules (`docs/security/`), re-auth method, verdict
+- [x] security-expert: threat model and console rules (`docs/security/`, 2026-12-14), re-auth method decided
+- [ ] security-expert: release verdict (`docs/security/reviews/`)
 - [ ] netlify-engineer: env vars, CSP and `/auth/*` headers, rate-limit rules, secret-key guard, `dist/` scan
 - [ ] supabase-auth-engineer: migration, `_lib/supabase-auth.ts`, `src/auth/**`
 - [ ] project lead: accept, reject or change D-007 and the D-001/D-004 notes
