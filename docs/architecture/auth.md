@@ -36,14 +36,15 @@ export interface VerifiedCaller {
   readonly sessionId: string;     // JWT `session_id`
   readonly role: Role;            // read from public.profiles with the caller's own token
   readonly aal: "aal1" | "aal2";  // JWT `aal`
-  readonly lastSignInAt: number;  // max(amr[].timestamp), epoch seconds
+  readonly lastSignInAt: number;  // latest amr[].timestamp among REAUTH_METHODS (console rules §1.1), epoch seconds
   readonly expiresAt: number;     // JWT `exp`, epoch seconds
 }
 
 export type AuthFailureCode =
   | "no_token"          // 401: no `Authorization: Bearer …`
   | "invalid_token"     // 401: bad signature/alg/iss/aud/role/exp, or Auth server rejects it
-  | "reauth_required"   // 401: Approve needs a sign-in within the re-auth window
+  | "reauth_required"   // 401: Approve needs a sign-in within REAUTH_WINDOW_S (console rules §1.1)
+  | "mfa_required"      // 401: Approve needs aal2, only if the lead turns MFA on (console rules §1.2)
   | "not_super_admin"   // 403: valid user, role is not super_admin (or no profile row)
   | "auth_unavailable"  // 503: JWKS, Auth or Data API unreachable (e.g. paused project)
   | "misconfigured";    // 500: a forbidden secret is set, or the public pair is missing/wrong
