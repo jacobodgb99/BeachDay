@@ -120,7 +120,7 @@ State of the form: same layout as 4.1 with heading `auth.signUp.title`, fields E
 | Password too weak | `weak_password` | Field error under the password: `auth.error.passwordShort` if shorter than `{min}`, else `auth.error.passwordWeak` | none (focus on field) | Fix |
 | Submitting | Valid submit | Button text `auth.status.creating` | status | wait |
 | **Check your email** | Any answer that is not an error above, **including an email that already has an account** | Same screen every time (below) | status: heading read on focus | Type the code from the email |
-| Sign-ups closed | `signup_disabled` | Alert `auth.error.unknown` (we don't advertise the setting; the lead turns sign-up off knowingly) | alert | |
+| Sign-ups closed | `signup_disabled` | See "When sign-up is closed" below | alert | Sign in |
 
 The **Check your email** view (4.5 uses it too, with the reset text):
 
@@ -139,6 +139,16 @@ Send again has a 60-second cooldown. While it runs the button is `aria-disabled`
 Why one screen for every case: an attacker must not learn which emails are registered. The text says "Check {email} for a code", which is true and tells nothing. A wrong code reads the same whether or not the address has an account. `auth.checkEmail.nothing` tells a real owner of an old account what to do. What `signUp()` returns for an existing address is not documented on the Supabase pages read: to verify. The screen is the same whatever it returns.
 
 Focus order: Code, Confirm code, Send again, Use a different email, Close (heading first, as always). Use a different email returns to the form with the email filled in.
+
+**When sign-up is closed.** The lead may turn off "Allow new users to sign up" ("Users will be able to sign up. If this config is disabled, only existing users can sign in.", [general configuration](https://supabase.com/docs/guides/auth/general-configuration)). Whether to do so is still open: it is lead decision L4 in `docs/architecture/auth.md` §15, driven by Ward's TH-19 (the orchestrator called it L3). This design works either way.
+
+| State | Trigger | Shows | Announce | Next |
+|---|---|---|---|---|
+| Open | Sign-up on (default) | 4.2 as above | none | |
+| Closed, known in advance | The build carries a flag that says sign-up is closed (a public setting like the project URL; who owns it: Ellis and Penny, to decide) | The **Create an account** link (`auth.action.createInstead`) is not shown, in the sheet or on the Agents page. Sign in and Forgot password are unchanged. The Google button stays, because it still signs in people who already have an account | none | |
+| Closed, found out by trying | `signup_disabled` from a sign-up request, or a Google return that fails because the account would be new | A notice in the view (heading plus text): `auth.signUp.closed.title` and `auth.signUp.closed.body`, with buttons **Sign in instead** (`auth.action.signInInstead`) and **Back to the forecast** | alert | Sign in |
+
+Copy rules for the closed state: it says nothing about any particular email, so it cannot reveal whether an account exists. `signup_disabled` is documented as "Sign ups (new account creation) are disabled on the server" ([error codes](https://supabase.com/docs/guides/auth/debugging/error-codes)); that it returns the same answer for an email that already has an account: to verify. The Google case (what error a new Google user gets when sign-up is closed): to verify; until then it falls back to `auth.google.failed`. The sign-in view's intro (`auth.account.signedOutIntro`) stays true in both cases. If sign-up is closed, a stranger who finds the Account button sees only Sign in, which is the point.
 
 ### 4.3 The sign-up link landing (`/auth/confirm?token_hash=…&type=email`)
 
@@ -263,7 +273,20 @@ An expired session is the app noticing, not an event the person caused.
 
 An unsent chat message stays in memory while the page is open, so signing in with email and password (no reload) does not lose it. Google sign-in reloads the page and does lose it; this is stated plainly in the build notes, not hidden. Keeping drafts in storage is Ward's call (it is a place text could leak from).
 
-**Confirm it's you before Approve.** The plan asks for a recent sign-in at Approve. If the last sign-in is older than the limit Ward sets (to verify), pressing Approve opens a dialog: title `auth.reauth.title`, body `auth.reauth.body`, the sign-in view without the sheet's intro, and Cancel. The proposal and its diff are stored on the server, so a Google redirect during re-sign-in does not lose them. After success the Approve confirmation (which names the files) opens as before.
+**Confirm it's you before Approve.** Approve needs a recent sign-in: at most 600 seconds old (`docs/security/console-rules.md` §1.1, decided). The server answers `401 reauth_required` when it isn't. Pressing Approve then opens a dialog: title `auth.reauth.title`, body `auth.reauth.body`, the sign-in view without the sheet's intro, and Cancel. The proposal and its diff are stored on the server, so a Google redirect during re-sign-in does not lose them. After success the Approve confirmation (which names the files) opens as before.
+
+**Two-step check at Approve (`401 mfa_required`).** This state exists only if the lead decides yes on MFA for `super_admin` (lead decision L2 in `docs/architecture/auth.md` §15; Ward recommends it, `docs/security/console-rules.md` §1.2). With MFA on, Approve needs the session to be at assurance level `aal2`, otherwise the server answers `401 mfa_required`. A TOTP step-up in the current session passes (console rules §1.1). Wording avoids "MFA" and "TOTP": people see "two-step" and "authenticator app".
+
+| State | Trigger | Shows | Announce | Next |
+|---|---|---|---|---|
+| Needs the code | `mfa_required` and an authenticator app is enrolled | A dialog over the proposal: `auth.mfa.title`, `auth.mfa.body`, field `auth.field.code` (`autocomplete="one-time-code"`, paste allowed, one field), button `auth.action.confirmCode`, Cancel | focus on the dialog heading | Type the code |
+| Checking | Tap Confirm code | `auth.status.sending` | status | wait |
+| Wrong code | Challenge fails | `auth.mfa.codeInvalid` under the field, focus on the field | field reads its error | Retry |
+| Passed | Code accepted | Dialog closes; the Approve confirmation (which names the files) opens; **Approve is not sent for the person** | focus moves into the confirmation | The lead taps Approve again |
+| Not set up | `mfa_required` and no authenticator app enrolled | The same dialog with `auth.mfa.notSetUp.title`, `auth.mfa.notSetUp.body`, button `auth.mfa.action.setUp`, Cancel | focus on the dialog heading | Set up |
+| Offline, unavailable | Network error | `auth.error.offline` or `auth.unavailable.title` in the dialog | alert | Try again |
+
+Rules: the dialog never says why the server wants it beyond "approve this change", and never offers to skip. Cancel returns to the proposal with nothing changed. A wrong code is the same message for every cause (expired, mistyped), so it tells an attacker nothing. The screens to **set up** two-step sign-in (scan a code, type the first code, keep recovery in mind) are **not designed yet**: they wait for the lead's MFA decision, then Wren designs them in this file (Account sheet, signed-in view, for `super_admin` only). Until then `auth.mfa.action.setUp` is a placeholder name. Accessibility: a QR code needs a text alternative, so enrolment must also show the secret as text that can be copied (what Supabase's TOTP enrolment returns, <https://supabase.com/docs/guides/auth/auth-mfa/totp>: to verify).
 
 ### 4.8 Sign-in unavailable (Supabase down or paused)
 
@@ -334,14 +357,17 @@ Focus order: heading, Back to the forecast, Sign out.
 | `?code=` with no stored verifier (silently ignored by auth-js, so detect it in our page) | `/auth/callback` | `auth.link.otherBrowser.*` |
 | `session_expired`, `session_not_found`, `refresh_token_not_found`, `refresh_token_already_used` | Anywhere | Silent sign-out, then `auth.expired.*` on the Agents page |
 | `provider_disabled`, Google `error=access_denied` | Google | `auth.google.failed`, `auth.google.cancelled` |
-| `signup_disabled`, `validation_failed`, anything else | Any form | `auth.error.unknown` |
+| `signup_disabled` | Create account, Google return | `auth.signUp.closed.*` |
+| `validation_failed`, anything else | Any form | `auth.error.unknown` |
+| 401 `mfa_required` (from Approve) | Approve | `auth.mfa.*` (code dialog, or "not set up") |
+| 401 `reauth_required` (from Approve) | Approve | `auth.reauth.*` |
 | `request_timeout`, `unexpected_failure`, network error, 5xx | Any | 4.8 `auth.unavailable.*` (or `auth.error.offline`) |
 | 401 from `/api/*` | Agents page | Sign-in view (`auth.expired.*` if it had been signed in) |
 | 403 from `/api/*` | Agents page | `auth.denied.*` |
 
 ## 6. Copy
 
-All keys, with budgets and Spanish, are in `copy.auth.en.json` and `copy.auth.es.json` (89 keys). The rules behind them: plain words, sentence case, no exclamation marks, no filler, one vocabulary (sign in, sign out, Account), no concatenated sentences (placeholders only for email, seconds and the minimum length), and about 30 % room for Spanish. The lint checks all of them (AC-A13 in section 8). The lint script could not be run when this was written: see its README.
+All keys, with budgets and Spanish, are in `copy.auth.en.json` and `copy.auth.es.json` (97 keys). The rules behind them: plain words, sentence case, no exclamation marks, no filler, one vocabulary (sign in, sign out, Account), no concatenated sentences (placeholders only for email, seconds and the minimum length), and about 30 % room for Spanish. The lint checks all of them (AC-A13 in section 8). The lint script could not be run when this was written: see its README.
 
 Key examples that matter most:
 - `auth.checkEmail.reset`: "If an account exists for {email}, we've sent a code and a link to reset the password."
@@ -398,6 +424,8 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 - **AC-A10b** Given the check-your-email screen, then the code field has `autocomplete="one-time-code"`, accepts paste, and a wrong code shows `auth.error.codeInvalid` without saying whether the account exists.
 - **AC-A11** Given the Google button in each theme, then its label is exactly "Continue with Google", the G is `aria-hidden`, the hit area is at least 44 × 44 px, and it has the same width as the submit button.
 - **AC-A12** Given 200 % text and the Spanish deck at 320 px, then no auth screen truncates text or scrolls sideways.
+- **AC-A14** Given sign-up is closed (flag set, or `signup_disabled` returned), then no screen says which emails have accounts, Create an account is hidden or replaced by `auth.signUp.closed.*`, and Sign in still works.
+- **AC-A15** Given Approve returns `401 mfa_required`, then the two-step dialog opens over the proposal, Approve is not retried until the person taps it again, a wrong code shows `auth.mfa.codeInvalid`, and the code field accepts paste and has `autocomplete="one-time-code"`.
 - **AC-A13** No auth string contains "safe", "log in", an exclamation mark, or a phrase that says whether an account exists (`node lint-copy.mjs` exits 0).
 
 ## 9. Open questions for the lead
@@ -405,9 +433,10 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 1. **Minimum password length** (`{min}`): proposed **15** by Ellis (`docs/architecture/auth.md` §6), following OWASP ("shorter than 15 characters are considered to be weak" without MFA). Supabase's floor is 8. The lead may overrule; the copy only holds `{min}`.
 2. **Terms and privacy.** We collect an email address. Do we need a privacy link on Create account, and who writes it? Not designed.
 3. **Delete my account.** Apple's HIG: "If you help people create an account within your app or game, you must also help them delete it, not just deactivate it." That binds native apps, but it is the right behaviour too. Not designed; it would add a button in the Account sheet and a server action that needs a secret key, which the plan forbids (the secret key is never used). So deletion would be a request to the lead for now.
-4. **What does a regular user get?** Today only an account. If that stays so, "Create account" invites people to make an account that does nothing. Consider hiding Create account in the public app until there is a reason to have one, and leaving sign-in for the lead.
+4. **What does a regular user get? Is sign-up open?** (Ellis's L4, Ward's TH-19, `docs/architecture/auth.md` §15.) Today a regular user gets only an account. If that stays so, "Create account" invites people to make an account that does nothing. Consider hiding Create account in the public app until there is a reason to have one, and leaving sign-in for the lead.
 5. **Google button font** (Google Sans Medium, 14 px) against our text-zoom rule. Sable and Remy.
 6. **Sign out wording**: settled. Sign out is this device (`local`), Sign out everywhere is every device (`global`). The hint line says so.
+7. **Two-step sign-in for the lead (L2).** The failure copy is written (4.7). The set-up screens are not designed until the lead decides.
 
 ## 10. Verify list
 

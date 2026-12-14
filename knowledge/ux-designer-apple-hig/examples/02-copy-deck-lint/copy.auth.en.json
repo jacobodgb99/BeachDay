@@ -38,6 +38,8 @@
 
   "auth.signIn.title": { "text": "Sign in", "max": 14 },
   "auth.signUp.title": { "text": "Create account", "max": 20 },
+  "auth.signUp.closed.title": { "text": "New accounts are closed", "max": 32 },
+  "auth.signUp.closed.body": { "text": "Sign-up isn't open right now. If you already have an account, sign in.", "max": 88 },
   "auth.forgot.title": { "text": "Reset your password", "max": 28 },
   "auth.forgot.intro": { "text": "Enter your email and we'll send a link to set a new password.", "max": 80 },
   "auth.recovery.title": { "text": "Set a new password", "max": 26 },
@@ -97,5 +99,11 @@
   "auth.denied.body": { "text": "{email} can't open this page. If that's a mistake, ask the project lead.", "max": 92 },
   "auth.console.signInPrompt": { "text": "Sign in to open the Agents page.", "max": 44 },
   "auth.reauth.title": { "text": "Confirm it's you", "max": 24 },
-  "auth.reauth.body": { "text": "Sign in again to approve this change.", "max": 48 }
+  "auth.reauth.body": { "text": "Sign in again to approve this change.", "max": 48 },
+  "auth.mfa.title": { "text": "Two-step check needed", "max": 30 },
+  "auth.mfa.body": { "text": "Enter the code from your authenticator app to approve this change.", "max": 84 },
+  "auth.mfa.codeInvalid": { "text": "That code didn't work. Check your app and try again.", "max": 68 },
+  "auth.mfa.notSetUp.title": { "text": "Two-step sign-in isn't set up", "max": 40 },
+  "auth.mfa.notSetUp.body": { "text": "Approve needs a second step. Set it up in your account, then try again.", "max": 92 },
+  "auth.mfa.action.setUp": { "text": "Set up two-step sign-in", "max": 32 }
 }

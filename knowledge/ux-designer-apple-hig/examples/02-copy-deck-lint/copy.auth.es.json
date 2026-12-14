@@ -38,6 +38,8 @@
 
   "auth.signIn.title": { "text": "Iniciar sesión" },
   "auth.signUp.title": { "text": "Crear cuenta" },
+  "auth.signUp.closed.title": { "text": "Las cuentas nuevas están cerradas" },
+  "auth.signUp.closed.body": { "text": "El registro no está abierto ahora. Si ya tiene una cuenta, inicie sesión." },
   "auth.forgot.title": { "text": "Restablecer su contraseña" },
   "auth.forgot.intro": { "text": "Escriba su correo y le enviaremos un enlace para crear una contraseña nueva." },
   "auth.recovery.title": { "text": "Crear una contraseña nueva" },
@@ -97,5 +99,11 @@
   "auth.denied.body": { "text": "{email} no puede abrir esta página. Si es un error, consulte al responsable del proyecto." },
   "auth.console.signInPrompt": { "text": "Inicie sesión para abrir la página de Agents." },
   "auth.reauth.title": { "text": "Confirme que es usted" },
-  "auth.reauth.body": { "text": "Inicie sesión de nuevo para aprobar este cambio." }
+  "auth.reauth.body": { "text": "Inicie sesión de nuevo para aprobar este cambio." },
+  "auth.mfa.title": { "text": "Se necesita una verificación en dos pasos" },
+  "auth.mfa.body": { "text": "Escriba el código de su app de autenticación para aprobar este cambio." },
+  "auth.mfa.codeInvalid": { "text": "Ese código no funcionó. Revise su app e intente de nuevo." },
+  "auth.mfa.notSetUp.title": { "text": "La verificación en dos pasos no está configurada" },
+  "auth.mfa.notSetUp.body": { "text": "Aprobar requiere un segundo paso. Configúrelo en su cuenta e intente de nuevo." },
+  "auth.mfa.action.setUp": { "text": "Configurar verificación en dos pasos" }
 }
