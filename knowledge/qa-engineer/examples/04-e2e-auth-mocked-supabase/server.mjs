@@ -11,10 +11,12 @@ const copyDeck = join(here, "..", "..", "..", "ux-designer-apple-hig", "examples
 const routes = {
   "/": ["site/index.html", "text/html"],
   "/agents": ["site/agents.html", "text/html"],
-  "/auth/callback": ["site/callback.html", "text/html"],
+  "/auth/callback": ["site/callback.html", "text/html"], // Google (PKCE) return only
+  "/auth/confirm": ["site/confirm.html", "text/html"],   // every email link (verifyOtp with a token_hash)
   "/app.js": ["site/app.js", "text/javascript"],
   "/agents.js": ["site/agents.js", "text/javascript"],
   "/callback.js": ["site/callback.js", "text/javascript"],
+  "/confirm.js": ["site/confirm.js", "text/javascript"],
   "/shared.js": ["site/shared.js", "text/javascript"],
   "/config.js": ["site/config.js", "text/javascript"],
   "/style.css": ["site/style.css", "text/css"],

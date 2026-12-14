@@ -1,4 +1,4 @@
-import { sb, t, el, classify, origin } from "/shared.js";
+import { sb, t, el, classify, origin, field, passwordRow, invalid, MIN_PASSWORD } from "/shared.js";
 
 const sheet = document.getElementById("sheet");
 const button = document.getElementById("account-button");
@@ -10,37 +10,18 @@ let checkKind = "reset";
 
 const open = (v) => { view = v; render(); if (!sheet.open) sheet.showModal(); focusHeading(); };
 const focusHeading = () => document.getElementById("sheet-title")?.focus();
-button.addEventListener("click", async () => {
+const openAccount = async (want = "signin") => {
   const { data } = await sb.auth.getSession(); // reads local storage only
-  open(data.session ? "signedin" : "signin");
-});
+  open(data.session ? "signedin" : want);
+};
+button.addEventListener("click", () => openAccount());
 sheet.addEventListener("close", () => { view = "signin"; });
 
-function field(id, labelKey, props) {
-  const input = el("input", { id, name: id, "aria-describedby": `${id}-error`, ...props });
-  return [el("label", { for: id, text: t(labelKey) }), input, el("p", { id: `${id}-error`, class: "err" })];
-}
-function passwordRow(id, labelKey, autocomplete, hint) {
-  const [label, input, error] = field(id, labelKey, { type: "password", autocomplete });
-  if (hint) input.setAttribute("aria-describedby", `${id}-hint ${id}-error`);
-  const toggle = el("button", { type: "button", text: t("auth.field.showPassword"), onclick: () => {
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    toggle.textContent = t(show ? "auth.field.hidePassword" : "auth.field.showPassword");
-  } });
-  return [label, el("div", { class: "row" }, input, toggle), hint ? el("p", { id: `${id}-hint`, class: "hint", text: hint }) : null, error];
-}
 function emailField(autocomplete) {
   const nodes = field("email", "auth.field.email", { type: "email", autocomplete, autocapitalize: "none", spellcheck: "false", inputmode: "email" });
   nodes[1].value = email;
   return nodes;
 }
-const invalid = (id, key) => {
-  const input = document.getElementById(id);
-  input.setAttribute("aria-invalid", "true");
-  document.getElementById(`${id}-error`).textContent = "⚠ " + t(key);
-  return input;
-};
 function validate({ needEmail = true, needPassword = true, newPassword = false }) {
   let first = null;
   for (const id of ["email", "password"]) document.getElementById(id)?.removeAttribute("aria-invalid");
@@ -52,7 +33,7 @@ function validate({ needEmail = true, needPassword = true, newPassword = false }
   }
   const pw = document.getElementById("password")?.value ?? "";
   if (needPassword && !pw) first ??= invalid("password", "auth.error.passwordRequired");
-  else if (newPassword && pw.length < 8) first ??= invalid("password", "auth.error.passwordShort");
+  else if (newPassword && pw.length < MIN_PASSWORD) first ??= invalid("password", "auth.error.passwordShort", { min: MIN_PASSWORD });
   first?.focus();
   return !first;
 }
@@ -115,11 +96,11 @@ function render() {
       }, [linkButton("auth.action.forgotPassword", "forgot"), linkButton("auth.action.createInstead", "signup")]));
   } else if (view === "signup") {
     children.push(head("auth.signUp.title"),
-      form("auth.signUp.title", "auth.action.createAccount", [emailField("username"), passwordRow("password", "auth.field.newPassword", "new-password", t("auth.hint.passwordLength", { min: 8 }))], async () => {
+      form("auth.signUp.title", "auth.action.createAccount", [emailField("username"), passwordRow("password", "auth.field.newPassword", "new-password", t("auth.hint.passwordLength", { min: MIN_PASSWORD }))], async () => {
         email = document.getElementById("email").value.trim();
         if (!validate({ newPassword: true })) return;
         setBusy("auth.status.creating");
-        const { error } = await sb.auth.signUp({ email, password: document.getElementById("password").value, options: { emailRedirectTo: `${origin}/auth/callback` } });
+        const { error } = await sb.auth.signUp({ email, password: document.getElementById("password").value, options: { emailRedirectTo: `${origin}/auth/confirm` } });
         setBusy(null);
         const key = error ? classify(error) : null;
         if (key && key !== "auth.error.unknown") return showAlert(key);
@@ -131,7 +112,7 @@ function render() {
         email = document.getElementById("email").value.trim();
         if (!validate({ needPassword: false })) return;
         setBusy("auth.status.sending");
-        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/callback` });
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm` });
         setBusy(null);
         // A per-address email limit is shown as success: showing it would reveal which addresses have accounts.
         if (error && error.code !== "over_email_send_rate_limit") {
@@ -141,10 +122,61 @@ function render() {
         checkKind = "reset"; open("checkemail");
       }, [linkButton("auth.action.backToSignIn", "signin")]));
   } else if (view === "checkemail") {
+    // Code first (docs/architecture/auth.md section 7): the person types the 6-digit code here, in the app they started in.
+    // The email's link is only a fallback and lands on /auth/confirm.
+    const [label, input, error] = field("code", "auth.field.code", { type: "text", autocomplete: "one-time-code", inputmode: "numeric", autocapitalize: "none", spellcheck: "false" });
+    input.setAttribute("aria-describedby", "code-hint code-error");
+    const codeHint = el("p", { id: "code-hint", class: "hint", text: t("auth.checkEmail.codeHint") });
+    const reset = checkKind === "reset";
     children.push(head("auth.checkEmail.title"),
-      el("p", { text: t(checkKind === "reset" ? "auth.checkEmail.reset" : "auth.checkEmail.signUp", { email }) }),
-      el("p", { text: t("auth.checkEmail.timing") }), el("p", { text: t("auth.checkEmail.sameBrowser") }),
-      linkButton("auth.action.useOtherEmail", checkKind === "reset" ? "forgot" : "signup"));
+      el("p", { text: t(reset ? "auth.checkEmail.reset" : "auth.checkEmail.signUp", { email }) }),
+      form("auth.checkEmail.title", "auth.action.confirmCode", [[label, input, codeHint, error]], async () => {
+        const token = input.value.replace(/\s/g, "");
+        input.removeAttribute("aria-invalid"); error.textContent = "";
+        if (!token) return invalid("code", "auth.error.codeInvalid").focus();
+        setBusy("auth.status.sending");
+        // Sign-up confirmation is type 'email'; the reset code is type 'recovery'. No verifier is involved, so any browser works.
+        const { data, error: err } = await sb.auth.verifyOtp({ email, token, type: reset ? "recovery" : "email" });
+        setBusy(null);
+        if (err) {
+          // A wrong or expired code reads the same whether or not the address has an account.
+          if (err.code === "otp_expired") return invalid("code", "auth.error.codeInvalid").focus();
+          const key = classify(err);
+          return showAlert(key);
+        }
+        if (reset) return open("newpassword");
+        sheet.close();
+        pageStatus.textContent = t("auth.account.signedInAs", { email: data.user.email });
+      }, [
+        el("p", { text: t("auth.checkEmail.timing") }), reset ? null : el("p", { text: t("auth.checkEmail.nothing") }),
+        el("button", { type: "button", id: "resend", text: t("auth.action.sendAgain"), onclick: async () => {
+          const again = reset
+            ? await sb.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm` })
+            : await sb.auth.resend({ type: "signup", email, options: { emailRedirectTo: `${origin}/auth/confirm` } });
+          if (again.error && again.error.code !== "over_email_send_rate_limit") return showAlert(classify(again.error));
+          document.getElementById("status").textContent = t("auth.checkEmail.resent");
+        } }),
+        linkButton("auth.action.useOtherEmail", reset ? "forgot" : "signup"),
+        reset ? linkButton("auth.action.backToSignIn", "signin") : null,
+      ]));
+  } else if (view === "newpassword") {
+    children.push(head("auth.recovery.title"),
+      form("auth.recovery.title", "auth.action.saveNewPassword", [passwordRow("password", "auth.field.newPassword", "new-password", t("auth.hint.passwordLength", { min: MIN_PASSWORD }))], async () => {
+        if (!validate({ needEmail: false, newPassword: true })) return;
+        setBusy("auth.status.saving");
+        const { error } = await sb.auth.updateUser({ password: document.getElementById("password").value });
+        if (error) {
+          setBusy(null);
+          if (error.code === "weak_password") return invalid("password", "auth.error.passwordWeak").focus();
+          if (error.code === "same_password") return invalid("password", "auth.error.passwordSame").focus();
+          return showAlert(classify(error));
+        }
+        await sb.auth.signOut({ scope: "others" }); // decided in auth.md section 6: this device keeps its session, every other one ends
+        setBusy(null);
+        open("recoverydone");
+      }));
+  } else if (view === "recoverydone") {
+    children.push(head("auth.recovery.done"), el("button", { type: "button", id: "back", text: t("auth.action.backToForecast"), onclick: () => sheet.close() }));
   } else {
     children.push(head("auth.account.title"), el("p", { id: "who", text: "" }),
       el("button", { type: "button", id: "signout", text: t("auth.action.signOut"), onclick: async () => { await sb.auth.signOut({ scope: "local" }); done(); } }),
@@ -158,3 +190,6 @@ function render() {
   sheet.replaceChildren(...children);
 }
 function done() { sheet.close(); pageStatus.textContent = t("auth.status.signedOut"); }
+// /auth/confirm links back here with ?auth=signin|signup|forgot (a fixed list, never a free-form path).
+const want = new URLSearchParams(location.search).get("auth");
+if (["signin", "signup", "forgot"].includes(want)) { history.replaceState(null, "", location.pathname); await openAccount(want); }

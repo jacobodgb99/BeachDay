@@ -29,16 +29,31 @@ export const TOOLS: Anthropic.Tool[] = [
   } as Anthropic.Tool,
 ];
 
-// Minimal path policy (the full one is owned by security-expert: docs/04-agent-console.md §5.4).
+// Path policy, a regex copy of the authoritative list in docs/security/console-rules.md §3 (security-expert).
+// The full implementation with glob matching and the service_role JWT check is security-expert's example 03.
 const ALLOW = [/^src\//, /^public\//, /^tests\//, /^docs\//, /^index\.html$/, /^README\.md$/];
-const DENY = [/^netlify\//, /^netlify\.toml$/, /^public\/_headers$/, /^public\/_redirects$/, /^public\/sw\.js$/, /^\.claude\//, /^\.github\//, /^package(-lock)?\.json$/, /(^|\/)\.env/];
+const DENY = [
+  /^netlify\//, /^netlify\.toml$/, /^public\/_headers$/, /^public\/_redirects$/, /^public\/sw\.js$/, /^\.claude\//, /^\.github\//,
+  /^package(-lock)?\.json$/, /^pnpm-lock\.yaml$/, /^vite\.config\./, /^tsconfig[^/]*\.json$/, /(^|\/)\.env/, /\.pem$/, /\.key$/,
+  /^console\//, /^src\/console\//, /^src\/pwa\//,                          // the console's own UI; install/update code
+  /^src\/auth\//, /^public\/auth\//, /^supabase\//, /^src\/types\/auth\.ts$/, // sign-in code and pages, RLS, the guard's contract (D-007)
+  /^docs\/decisions\.md$/, /^docs\/security\//, /^tests\/security\//,        // the rules and the tests that enforce them
+];
 export function checkPath(p: string): string | null {
-  if (!p || p.length > 200 || p.startsWith("/") || p.includes("\\") || p.includes("\0") || p.split("/").includes("..")) return "invalid path";
+  if (!p || p.length > 200 || p.startsWith("/") || p.includes("\\") || p.includes("\0") || /^[A-Za-z]:/.test(p)) return "invalid path";
+  if (p.split("/").some(s => s === ".." || s === "." || s === "")) return "invalid path";
   if (DENY.some(r => r.test(p))) return `path not allowed: ${p}`;
   if (!ALLOW.some(r => r.test(p))) return `path not on the allow-list: ${p}`;
   return null;
 }
-const SECRET = /sk-ant-|github_pat_|ghp_|BEGIN [A-Z ]*PRIVATE KEY/;
+const SECRET = /sk-ant-|github_pat_|gh[pousr]_|BEGIN [A-Z ]*PRIVATE KEY|sb_secret_/;
+const SESSION_KEY = /sb-[a-z0-9]+-auth-token/;   // supabase-js storage key (and its -code-verifier); only src/auth/** may name it
+export function checkContent(path: string, content: string): string | null {
+  if (SECRET.test(content)) return `secret-like content in ${path}`;
+  if (path.startsWith("src/") && content.includes("process.env")) return `process.env in ${path}`;
+  if (!path.startsWith("src/auth/") && SESSION_KEY.test(content)) return `Supabase session key named outside src/auth/: ${path}`;
+  return null;
+}
 
 export type Repo = Record<string, string>;
 export type Proposal = { summary: string; files: { path: string; action: string; content: string }[] };
@@ -53,7 +68,7 @@ export function runTool(name: string, input: any, repo: Repo, proposals: Proposa
     for (const f of input.files) {
       const err = checkPath(f.path); if (err) return { content: err, is_error: true };
       if (f.content.length > 200_000) return { content: `too large: ${f.path}`, is_error: true };
-      if (SECRET.test(f.content)) return { content: `secret-like content in ${f.path}`, is_error: true };
+      const bad = checkContent(f.path, f.content); if (bad) return { content: bad, is_error: true };
     }
     proposals.push(input);
     return { content: `Stored proposal #${proposals.length}. The human will review it; nothing is committed yet.` };

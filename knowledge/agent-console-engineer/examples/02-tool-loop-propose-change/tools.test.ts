@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import Anthropic from "@anthropic-ai/sdk";
-import { runAgentJob, checkPath } from "./tools.ts";
+import { runAgentJob, checkPath, checkContent } from "./tools.ts";
 
 // Scripted model turns: read a file, try a forbidden path, then a valid proposal, then finish.
 const script = [
@@ -48,7 +48,21 @@ test("manual tool loop: results first, is_error on a denied path, proposal store
 });
 
 test("path policy", () => {
-  for (const bad of ["../etc/passwd", "/abs", "src\\x", "src/../netlify.toml", ".github/workflows/a.yml", "package.json", "public/sw.js", "public/_headers", "netlify.toml", "a.env", "src/.env.local"])
+  for (const bad of ["../etc/passwd", "/abs", "src\\x", "src/../netlify.toml", ".github/workflows/a.yml", "package.json", "public/sw.js", "public/_headers", "netlify.toml", "a.env", "src/.env.local",
+    // narrowed list (docs/security/console-rules.md §3)
+    "console/index.html", "src/console/app.ts", "src/pwa/register.ts", "src/auth/client.ts", "public/auth/callback.html",
+    "supabase/migrations/1.sql", "src/types/auth.ts", "docs/decisions.md", "docs/security/threat-model.md",
+    "tests/security/approve.test.ts", "src/./x.ts", "src//x.ts", "C:/x", "vite.config.ts", "tsconfig.app.json"])
     assert.notEqual(checkPath(bad), null, bad);
-  for (const ok of ["src/score/score.ts", "public/data/beaches.json", "docs/x.md", "index.html"]) assert.equal(checkPath(ok), null, ok);
+  for (const ok of ["src/score/score.ts", "public/data/beaches.json", "docs/x.md", "index.html", "tests/score.test.ts", "src/types/beach.ts"]) assert.equal(checkPath(ok), null, ok);
+});
+
+test("content policy", () => {
+  assert.notEqual(checkContent("src/a.ts", "const k = 'sb_secret_EXAMPLE'"), null);
+  assert.notEqual(checkContent("src/a.ts", "x = process.env.KEY"), null);
+  assert.notEqual(checkContent("src/ui/a.ts", "localStorage.getItem('sb-abcd1234-auth-token')"), null);
+  assert.notEqual(checkContent("index.html", "sb-abcd1234-auth-token-code-verifier"), null);
+  assert.equal(checkContent("src/auth/client.ts", "storageKey: 'sb-abcd1234-auth-token'"), null);  // only src/auth/** may name it
+  assert.equal(checkContent("src/a.ts", "const k = 'sb_publishable_EXAMPLE'"), null);
+  assert.equal(checkContent("docs/x.md", "process.env is used in Functions only"), null);
 });

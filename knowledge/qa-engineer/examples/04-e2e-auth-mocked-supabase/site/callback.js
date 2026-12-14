@@ -1,4 +1,4 @@
-// Stand-in for /auth/callback: exchange the PKCE code, or say "wrong app or browser". supabase-js 2.120.0 ignores a
+// Stand-in for /auth/callback, the OAuth/PKCE return for Continue with Google ONLY (email links go to /auth/confirm): exchange the PKCE code, or say "wrong app or browser". supabase-js 2.120.0 ignores a
 // ?code= that has no stored verifier, so the page must detect this itself. The code is always removed from the URL.
 import { sb, t, el } from "/shared.js";
 
