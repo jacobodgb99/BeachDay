@@ -53,8 +53,10 @@ The Free plan shapes the design. Facts from Netlify's docs (2026-12):
 | Free plan: no extra team member seats. | One Netlify account owner (the project lead). |
 
 > **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (Proposed, not accepted).** If accepted, two rows change:
-> - **Rate-limit rules:** `/api/session` no longer exists, because sign-in moves to Supabase, whose own Auth rate limits apply. The freed rule goes to the proposals/approve Function, and the other stays on the Function serving `/api/chat` and `/api/jobs`. Still 2 rules.
+> - **Rate-limit rules:** `/api/session` no longer exists, because sign-in moves to Supabase, whose own Auth rate limits apply. Rule 1 goes on `chat.mts` (`/api/chat`), rule 2 on `proposals.mts` (`/api/proposals/*`, including Approve). `jobs.mts` has none: it serves the 2–3 s poll, and enqueue is capped by Blobs counters. A rule lives in one Function's config, so the earlier "one Function for `/api/chat` and `/api/jobs`" can't be built. Still 2 rules. Agreed in doc 04 §5.5 (option B); Penny confirms.
 > - **Password Protection … our own password gate:** replaced by a Supabase access-token check **and** a `super_admin` role check on every `/api/*` route. The facts about Netlify Password Protection don't change, and it still doesn't fit.
+>
+> - **Operating rule 3 (skip builds):** the `[build] ignore` list also excludes `knowledge/**` (agent notes and examples) and `supabase/**` (migrations the lead runs in the Supabase dashboard). Neither changes `dist/` or a Function, so a commit touching only them costs no credits.
 >
 > The other rows are unchanged. The publishable key and project URL are public by design, so being visible to builds doesn't matter. A Supabase secret key must never be set (every Function fails closed if it is), and the `dist/` scan adds `sb_secret_` and `service_role` JWTs. Supabase is billed separately and costs no Netlify credits.
 

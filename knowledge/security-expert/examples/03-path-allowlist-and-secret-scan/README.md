@@ -7,7 +7,7 @@ What good looks like:
 - Path checks reject absolute paths, `..` and `.`, backslashes, NUL, drive letters, non-normalised paths (`src//a.ts`) and long paths. That covers every bypass case in `docs/05-testing-and-accessibility.md` §1.2.
 - Content checks catch secret-shaped strings (`sk-ant-`, `github_pat_`, `ghp_`, private keys, **`sb_secret_`**, a **JWT whose payload says `"role":"service_role"`**), `process.env` in browser code, the Supabase session storage key (`sb-<ref>-auth-token`) outside `src/auth/**`, unknown actions, files over 200 KB and more than 10 files per proposal. Public values pass: `sb_publishable_…`, the anon JWT and docs that name the forbidden variables.
 - **Red flags** don't block. They label browser code that reads storage or cookies, mentions Supabase, navigates or sends data elsewhere, runs dynamic code, adds scripts or frames, or uses an absolute URL to a new host. The review screen shows them and the Approve confirmation names them. Tokens now live in `localStorage` on the same origin as every allowed file, which is why storage access is a flag.
-- The **post-build scan** (`scan-dist.ts`) replaces Netlify secret scanning on the Free plan (D-004). It checks the values of `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `JOB_HMAC_KEY` and any other non-`VITE_` variable whose name looks secret. It also checks key prefixes (now including `sb_secret_`) and service_role JWTs. `VITE_*` values are public by definition and pass. The report never prints a secret.
+- The **post-build scan** (`scan-dist.ts`) replaces Netlify secret scanning on the Free plan (D-004). It checks the values of `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `JOB_HMAC_KEY` and any other non-`VITE_` variable whose name looks secret. It also checks key prefixes (now including `sb_secret_`) and service_role JWTs. Vite embeds every `VITE_*` value in the bundle, so **any `VITE_*` variable other than `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` fails the build**, even before anything has leaked (Penny's rule, T9). The report never prints a secret.
 - The **import boundary** (`check-imports.ts`): files under `netlify/functions/**` may import only **types** from `src/**` (`import type`, `export type`, or `{ type A }` only). Agents can change `src/**`, so a runtime import would run their code next to the secrets.
 
 Run:
@@ -32,6 +32,6 @@ netlify/functions/bad.mts: runtime import from src/: ../../src/score/score.ts
 exit=1
 Import boundary passed.                               (import type only)
 ```
-Mutations tried on a scratch copy, and each one failed at least one test: dropping the service_role JWT check, the `sb_secret_` prefix, the `VITE_` exemption, the `src/auth/**` or `console/**` deny entries, the session-key check, treating every import as type-only, and ignoring bare, dynamic and `require` imports.
+Mutations tried on a scratch copy, and each one failed at least one test: dropping the service_role JWT check, the `sb_secret_` prefix, the unexpected-`VITE_` check, the `src/auth/**` or `console/**` deny entries, the session-key check, treating every import as type-only, and ignoring bare, dynamic and `require` imports.
 
 Not covered: TypeScript path aliases (for example `@/types`). If the build adds aliases, extend `intoSrc` in `check-imports.ts`, or ban aliases in Functions.
