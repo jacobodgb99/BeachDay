@@ -10,7 +10,7 @@ Decisions made by the project lead. Each one overrides anything in docs 01–05 
 | D-004 | 2026-12-10 | Stay on the **Netlify Free plan** for now. | Accepted |
 | D-005 | 2026-12-10 | Use a **fine-grained personal access token** for GitHub, not a GitHub App. | Accepted |
 | D-006 | 2026-12-11 | **Bill Claude usage directly to Anthropic**, not through Netlify AI Gateway: our own `ANTHROPIC_API_KEY`, and `ANTHROPIC_BASE_URL` must be unset. | Accepted |
-| D-007 | 2026-12-11 | **Supabase Auth replaces the console password gate:** email and password plus Continue with Google, a `profiles` role checked by every Function, publishable key only. Amends D-001 and D-004. | **Proposed** |
+| D-007 | 2026-12-11 | **Supabase Auth replaces the console password gate:** email and password plus Continue with Google, a `profiles` role checked by every Function, publishable key only. Amends D-001 and D-004. | **Accepted** (2026-12-14) |
 
 ---
 
@@ -20,7 +20,7 @@ Decisions made by the project lead. Each one overrides anything in docs 01–05 
 - Netlify Functions are the only server code. They hold the Claude API key and the GitHub token and run the Agent Console. Netlify Blobs is the only data store.
 - No Capacitor or native wrapper for v1 (doc 02 §4). No databases, VMs or third-party backends.
 
-> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (Proposed, not accepted).** If accepted: hosted **Supabase Auth** and **one** Postgres table (`public.profiles`, under RLS) become the only exception to "no databases … or third-party backends". There is still no server of our own. Netlify Blobs stays the console's only data store. A custom SMTP provider for auth emails is one more hosted service. Until the lead accepts D-007, the text above stands.
+> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (accepted 2026-12-14).** Hosted **Supabase Auth** and **one** Postgres table (`public.profiles`, under RLS) become the only exception to "no databases … or third-party backends". There is still no server of our own. Netlify Blobs stays the console's only data store. A custom SMTP provider for auth emails is one more hosted service.
 
 ## D-002: No rip-current proxy; link out to the NWS
 
@@ -52,7 +52,7 @@ The Free plan shapes the design. Facts from Netlify's docs (2026-12):
 | Background Functions, streaming, scheduled functions and Blobs work on Credit-based Free. | The console architecture in doc 04 stands. |
 | Free plan: no extra team member seats. | One Netlify account owner (the project lead). |
 
-> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (Proposed, not accepted).** If accepted, two rows change:
+> **Amended by [D-007](#d-007-supabase-auth-replaces-the-console-password-gate) (accepted 2026-12-14).** These rows change:
 > - **Rate-limit rules:** `/api/session` no longer exists, because sign-in moves to Supabase, whose own Auth rate limits apply. Rule 1 goes on `chat.mts` (`/api/chat`), rule 2 on `proposals.mts` (`/api/proposals/*`, including Approve). `jobs.mts` has none: it serves the 2–3 s poll, and enqueue is capped by Blobs counters. A rule lives in one Function's config, so the earlier "one Function for `/api/chat` and `/api/jobs`" can't be built. Still 2 rules. Agreed in doc 04 §5.5 (option B); Penny confirms.
 > - **Password Protection … our own password gate:** replaced by a Supabase access-token check **and** a `super_admin` role check on every `/api/*` route. The facts about Netlify Password Protection don't change, and it still doesn't fit.
 >
@@ -91,7 +91,7 @@ Accepted from ADR-006 (`knowledge/software-architect/examples/02-decision-record
 
 ## D-007: Supabase Auth replaces the console password gate
 
-- **Status:** Proposed. Drafted by the software architect on 2026-12-11. **Not accepted.** Only the project lead accepts it. Until then the password gate in doc 04 §5.2 is the accepted design.
+- **Status:** **Accepted** by the project lead on 2026-12-14. Drafted by the software architect on 2026-12-11. The password gate in doc 04 §5.2.1 is superseded. Accepting D-007 does **not** decide the open questions below: each stays open until the lead answers it, and the security expert's release gate still applies before commits are enabled.
 - **Date:** 2026-12-11
 - **Full design:** [`architecture/auth.md`](architecture/auth.md)
 - **Amends:** [D-001](#d-001-pwa-static-front-end-netlify-functions-no-other-servers) (one hosted service and one table) and [D-004](#d-004-netlify-free-plan) (the rate-limit and password rows). See the notes under each.
@@ -146,7 +146,7 @@ Facts that shape the choice:
 
 ### Open questions for the lead
 
-Not decided by this draft. Threat ids are the security expert's ([`security/threat-model.md`](security/threat-model.md)); full table in [`architecture/auth.md`](architecture/auth.md) §15.
+Not decided by this decision; still open after acceptance. Threat ids are the security expert's ([`security/threat-model.md`](security/threat-model.md)); full table in [`architecture/auth.md`](architecture/auth.md) §15.
 
 1. **MFA (`aal2`) for `super_admin`.** Without it **TH-03 is High**: whoever controls the lead's mailbox (password reset) or Google account controls `main`. The security expert recommends TOTP (free) required at Approve before commits are first enabled. Declining means recording it as an accepted risk with this decision.
 2. **A separate origin for the console.** **TH-11 is High:** approved `src/**` code runs on the same origin as `/console/` and can read the lead's access and refresh tokens from `localStorage`. The security expert recommends its own origin (for example a second Netlify project); that would need its own decision record (D-001 shape, D-004 credits). Keeping one origin means recording the accepted risk here.
@@ -176,7 +176,7 @@ The security expert's release gate needs 1 and 2 recorded, each done or accepted
 - [ ] security-expert: release verdict (`docs/security/reviews/`)
 - [ ] netlify-engineer: env vars, CSP and `/auth/*` headers, rate-limit rules, secret-key guard, `dist/` scan
 - [ ] supabase-auth-engineer: migration, `_lib/supabase-auth.ts`, `src/auth/**`
-- [ ] project lead: accept, reject or change D-007 and the D-001/D-004 notes
+- [x] project lead: accepted D-007 and the D-001/D-004 notes (2026-12-14)
 
 ## Sources
 
