@@ -2,7 +2,7 @@
 # Re-runs every runnable example in knowledge/ and prints one PASS/FAIL line per check.
 # Needs Node 22+, plus these dev packages resolvable from knowledge/node_modules: @playwright/test,
 # @axe-core/playwright, vitest, typescript, yaml, @anthropic-ai/sdk, @netlify/blobs, @netlify/functions,
-# @types/node, @electric-sql/pglite, jose, @supabase/supabase-js. It also needs a Chromium for Playwright. No real network calls are made
+# @types/node, @electric-sql/pglite, jose, @supabase/supabase-js, @supabase/auth-js, rolldown. It also needs a Chromium for Playwright. No real network calls are made
 # (the Open-Meteo example's --live mode is not run here).
 # "expect-fail" checks prove a guard bites: they pass when the command exits non-zero.
 set -u
@@ -25,24 +25,34 @@ run "open-meteo 02 score a day"               ok   open-meteo-integration-expert
 run "open-meteo 03 network-first cache"       ok   open-meteo-integration-expert/examples/03-network-first-cache node --test network-first.test.ts
 run "pwa 01 manifest check"                   ok   mobile-pwa-expert/examples/01-manifest-check node check-manifest.mjs
 run "pwa 02 offline + update flow"            ok   mobile-pwa-expert/examples/02-offline-and-update-flow node sw.test.mjs
+run "pwa 03 auth-safe service worker"         ok   mobile-pwa-expert/examples/03-auth-safe-service-worker node auth-sw.test.mjs
+run "pwa 03 naive worker is rejected"         fail mobile-pwa-expert/examples/03-auth-safe-service-worker node auth-sw.test.mjs --naive
 run "console 01 SSE chat relay"               ok   agent-console-engineer/examples/01-sse-chat-relay node --test chat.test.ts
 run "console 02 tool loop"                    ok   agent-console-engineer/examples/02-tool-loop-propose-change node --test tools.test.ts
 run "console 03 atomic commit"                ok   agent-console-engineer/examples/03-atomic-commit-git-data-api node --test commit.test.ts
-run "security 01 password + session"         ok   security-expert/examples/01-password-and-session node --test auth.test.ts
+run "security 01 approve gate"                ok   security-expert/examples/01-approve-gate node --test approve-gate.test.ts
+run "security 01 job MAC"                     ok   security-expert/examples/01-approve-gate node --test job-mac.test.ts
 run "security 02 CSRF/origin guard"          ok   security-expert/examples/02-request-guard-csrf-origin node --test guard.test.ts
 run "security 03 allow-list + scan"           ok   security-expert/examples/03-path-allowlist-and-secret-scan node --test allowlist.test.ts
+run "security tsc (gate, MAC, guard, scan)"   ok   security-expert/examples npx tsc --noEmit --strict --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --skipLibCheck --types node 01-approve-gate/approve-gate.ts 01-approve-gate/approve-gate.test.ts 01-approve-gate/job-mac.ts 01-approve-gate/job-mac.test.ts 02-request-guard-csrf-origin/guard.ts 02-request-guard-csrf-origin/guard.test.ts 03-path-allowlist-and-secret-scan/allowlist.ts 03-path-allowlist-and-secret-scan/allowlist.test.ts 03-path-allowlist-and-secret-scan/scan-dist.ts 03-path-allowlist-and-secret-scan/check-imports.ts
 run "netlify 01 toml + ignore build"          ok   netlify-engineer/examples/01-netlify-toml-and-ignore bash test-ignore.sh
 run "netlify 02 function guards"              ok   netlify-engineer/examples/02-function-guards node --test guards.test.ts
 run "netlify 02 function guards (tsc)"        ok   . npx tsc --noEmit --strict --allowImportingTsExtensions --module nodenext --target es2022 --skipLibCheck --types node netlify-engineer/examples/02-function-guards/approve.ts netlify-engineer/examples/02-function-guards/guards.ts netlify-engineer/examples/02-function-guards/guards.test.ts
 run "netlify 03 blobs idempotent job"         ok   netlify-engineer/examples/03-blobs-idempotent-job node --test jobs.test.ts
+run "netlify 04 headers lint + build"         ok   netlify-engineer/examples/04-headers-and-csp node --test headers.test.mjs
+run "netlify 04 csp + auth flows in Chromium" ok   netlify-engineer/examples/04-headers-and-csp node csp-browser.test.mjs
+run "netlify 04 csp without Supabase must fail" fail netlify-engineer/examples/04-headers-and-csp node csp-browser.test.mjs --broken
 run "qa 01 e2e mocked forecast"               ok   . $PW -c qa-engineer/examples/01-e2e-mocked-forecast/playwright.config.ts --project android --project desktop
 run "qa 02 axe scan"                          ok   . $PW -c qa-engineer/examples/02-axe-accessibility-scan/playwright.config.ts
 run "qa 03 vitest"                            ok   . npx vitest run --root qa-engineer/examples/03-vitest-unit-fake-time
+run "qa 04 auth e2e (Supabase mocked)"        ok   . $PW -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts
+run "qa 04 broken sign-in must fail"          fail . env BROKEN=1 $PW -c qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts
 run "sable 01 contrast check"                 ok   ui-designer-apple-liquid-glass/examples/01-tokens-contrast-check node check-contrast.mjs
 run "sable 01 first draft must fail"          fail ui-designer-apple-liquid-glass/examples/01-tokens-contrast-check node check-contrast.mjs tokens.first-draft-failing.css
 run "sable 02 glass tab bar"                  ok   . $PW -c ui-designer-apple-liquid-glass/examples/02-glass-tab-bar/playwright.config.ts
 run "wren 02 copy lint"                       ok   ux-designer-apple-hig/examples/02-copy-deck-lint node lint-copy.mjs
 run "wren 02 bad deck must fail"              fail ux-designer-apple-hig/examples/02-copy-deck-lint node lint-copy.mjs bad.en.json
+run "wren 02 bad auth deck must fail"         fail ux-designer-apple-hig/examples/02-copy-deck-lint node lint-copy.mjs bad.auth.en.json
 run "wren 03 targets, focus, sheet"           ok   . $PW -c ux-designer-apple-hig/examples/03-targets-focus-and-sheet/playwright.config.ts
 run "frontend 01 safe score card"             ok   . $PW -c frontend-engineer/examples/01-safe-score-card/playwright.config.ts
 run "frontend 01 sink scanner on unsafe file" fail frontend-engineer/examples/01-safe-score-card node check-no-html-sinks.mjs tests/fixtures/unsafe.js

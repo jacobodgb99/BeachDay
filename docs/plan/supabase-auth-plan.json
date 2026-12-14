@@ -16,6 +16,13 @@
       "writes": [
         ".claude/agents/supabase-auth-engineer.md",
         ".claude/agents/orchestrator.md",
+    ".claude/agents/agent-console-engineer.md",
+    ".claude/agents/frontend-engineer.md",
+    ".claude/agents/mobile-pwa-expert.md",
+    ".claude/agents/qa-engineer.md",
+    ".claude/agents/security-expert.md",
+    ".claude/agents/software-architect.md",
+    ".claude/agents/ux-designer-apple-hig.md",
         ".claude/skills/supabase-auth/SKILL.md",
         ".claude/skills/supabase-row-level-security/SKILL.md",
         ".claude/skills/oauth-google-sign-in/SKILL.md",

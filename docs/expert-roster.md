@@ -97,7 +97,7 @@ Agent abbreviations: **ORC** orchestrator · **META** meta-agent-builder · **AR
 | # | Skill | What it covers | Owner ● | Shared by ○ |
 |---|---|---|---|---|
 | S1 | **Threat modelling and security review** | Threat model for the console and app, reviewing proposals and PRs against it, release veto | SEC | ARC, ACE, NET, AUTH |
-| S2 | **Web application security** | Password gate (scrypt, HttpOnly SameSite=Strict cookies, lockout), CSRF via Origin checks, CSP and security headers, safe rendering (no `innerHTML` for untrusted text), rate limiting | SEC | ACE, NET, FE, QA, AUTH |
+| S2 | **Web application security** | Supabase bearer token and `super_admin` role check on every `/api/*` route (proposed in D-007; replaces the old password gate), why CSRF doesn't reach bearer tokens, token storage and XSS, CSP with the Supabase origin and security headers, safe rendering (no `innerHTML` for untrusted text), rate limiting | SEC | ACE, NET, FE, QA, AUTH |
 | S3 | **LLM and agent security** | Prompt injection through repo files, user text or tool output; the model never commits; human approval; path allow-list and deny-list re-checked server-side; secret-pattern scanning; spend limits | SEC | ACE, META, ORC |
 | S4 | **Supply chain and repo hygiene** | Dependency review, lockfiles, no secrets in git, push rulesets, least-privilege tokens | SEC | NET, ARC |
 
@@ -109,15 +109,15 @@ Agent abbreviations: **ORC** orchestrator · **META** meta-agent-builder · **AR
 | D2 | **Apple HIG interaction design** | Clear hierarchy, tab/navigation patterns, sheets and modals, gestures with button alternatives, ≥ 44 pt touch targets, safe areas, feedback and loading/empty/error/offline states, standalone-mode navigation | UX | UI, FE, PWA |
 | D3 | **Design system and tokens** | Colour, type, spacing, radius, elevation and material tokens as CSS custom properties; component specs (score card, chips, sheets, charts); handoff to engineering | UI | UX, FE |
 | D4 | **UX research and content design** | User stories, flows, wireframes, usability checks, plain-language verdicts and reasons, safety wording ("obey beach flags", never "safe to swim"), Spanish-ready copy | UX | OM, UI, ORC |
-| D5 | **Accessibility (WCAG 2.2 AA)** | Contrast and colour-independent meaning, 24 px minimum targets, focus not obscured, no drag-only controls, live regions for updates and chat, VoiceOver/TalkBack, accessible login | UX | UI, FE, PWA, QA, ACE |
+| D5 | **Accessibility (WCAG 2.2 AA)** | Contrast and colour-independent meaning, 24 px minimum targets, focus not obscured, no drag-only controls, live regions for updates and chat, VoiceOver/TalkBack, accessible sign-in (SC 3.3.8) | UX | UI, FE, PWA, QA, ACE |
 
 ### 2.6 Quality skills
 
 | # | Skill | What it covers | Owner ● | Shared by ○ |
 |---|---|---|---|---|
-| Q1 | **Test strategy and automation** | Test pyramid; Vitest unit and contract tests with recorded Open-Meteo fixtures; Function tests with mocked Claude, GitHub and Blobs; Playwright end-to-end tests (Chromium, WebKit, phone emulation); offline tests | QA | FE, ACE, OM, PWA, AUTH |
+| Q1 | **Test strategy and automation** | Test pyramid; Vitest unit and contract tests with recorded Open-Meteo fixtures; Function tests with mocked Claude, GitHub, Blobs and Supabase; RLS tests; Playwright end-to-end tests (Chromium, WebKit, phone emulation); offline tests | QA | FE, ACE, OM, PWA, AUTH |
 | Q2 | **Accessibility testing** | axe in end-to-end runs, manual keyboard / VoiceOver / TalkBack / 200 % zoom passes | QA | UX, FE |
-| Q3 | **Security testing** | 401/403 on every `/api/*` route, allow-list bypass attempts, double-approve race, job retry idempotency, secret scan of `dist/` | QA | SEC, ACE, AUTH |
+| Q3 | **Security testing** | The 401/403 matrix on every `/api/*` route (`AUTH-API`), RLS, Approve re-auth, job MAC, secret-key guards, allow-list bypass attempts, double-approve race, job retry idempotency, secret scan of `dist/` | QA | SEC, ACE, AUTH |
 | Q4 | **Device and release testing** | Real iPhone (Safari, Home Screen app) and Android (Chrome WebAPK) passes, deploy-preview checks, release sign-off | QA | PWA, NET |
 
 ### 2.7 Identity and access skills
@@ -165,7 +165,7 @@ Every skill has exactly one owner and at least two sharers, so no skill depends 
 | 0. Set up the team | `meta-agent-builder` | `orchestrator` | 13 agent files valid (they load in Claude Code), personalities written, roster reviewed by the human lead |
 | 1. Design | `software-architect`, Wren, Sable | `open-meteo-integration-expert`, `security-expert`, `mobile-pwa-expert` | ADRs, flows and wireframes, design tokens, scoring spec v1, threat model v1 |
 | 2. Build the forecast app | `orchestrator` | `frontend-engineer`, `open-meteo-integration-expert`, `mobile-pwa-expert`, `netlify-engineer` | Installable PWA on a deploy preview, offline works, score explained |
-| 3. Build the Agent Console | `agent-console-engineer` | `security-expert`, `netlify-engineer`, `meta-agent-builder` | Login, agent list, chat, jobs, proposals, approve → commit → redeploy, with the commit path disabled in production until signed off |
+| 3. Build the Agent Console | `agent-console-engineer` | `security-expert`, `netlify-engineer`, `meta-agent-builder` | Agent list, chat, jobs, proposals, approve → commit → redeploy, with the commit path disabled in production until signed off |
 | 4. Test and harden | `qa-engineer` | `security-expert`, everyone | All suites green, axe clean, device passes, security sign-off |
 | 5. Deploy and run | `netlify-engineer` | `orchestrator`, `qa-engineer`, `security-expert` | Production live, rollback tested, console enabled, token rotation calendar set and the Supabase and Google sign-in setup checked |
 | Ongoing | `orchestrator` + `meta-agent-builder` | all | Console requests routed; agents improved through evaluation; the human approves every change |

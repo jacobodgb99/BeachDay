@@ -4,7 +4,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet, jwtVerify, type JWK, type CryptoKey } from 'jose';
 import { createClient } from '@supabase/supabase-js';
-import { requireSuperAdmin, forbiddenSupabaseEnv, remoteJwks, toResponse, type GuardConfig, type GuardResult } from './guard.ts';
+import { requireSuperAdmin, forbiddenSupabaseEnv, publishableKeyProblem, remoteJwks, toResponse, type GuardConfig, type GuardResult } from './guard.ts';
 
 const URL_ = 'https://abcdefghijklmnop.supabase.co';
 const ISS = `${URL_}/auth/v1`;
@@ -194,6 +194,22 @@ test('an sb_secret_ value under any name -> 500', async () =>
 test('a legacy service_role JWT under any name -> 500', async () => {
   const legacy = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'service_role' })}.sig`;
   expectDeny((await call(`Bearer ${await mint()}`, { env: { SOMETHING: legacy } })).r, 500);
+});
+test('SUPABASE_JWT_SECRET (the legacy shared HS256 secret) -> 500 even for a valid super_admin token (AUTH-ENV-01)', async () => {
+  const t = await mint({ sub: LEAD });
+  expectDeny((await call(`Bearer ${t}`, { env: { SUPABASE_JWT_SECRET: 'x' } })).r, 500, 'forbidden_supabase_key_configured');
+  assert.deepEqual(forbiddenSupabaseEnv({ SUPABASE_JWT_SECRET: 'super-secret-value' }), ['SUPABASE_JWT_SECRET']);
+});
+test('the publishable key must start with sb_publishable_ (AUTH-ENV-04)', async () => {
+  const t = await mint({ sub: LEAD });
+  const anonJwt = `${b64({ alg: 'HS256' })}.${b64({ iss: 'supabase', role: 'anon' })}.sig`;
+  for (const bad of ['', 'sb_secret_EXAMPLEEXAMPLE', 'sb_publishable_', anonJwt, 'publishable', ' sb_publishable_EXAMPLE'])
+    expectDeny((await call(`Bearer ${t}`, { publishableKey: bad })).r, 500, 'publishable_key_invalid');
+  // the public env var is checked too, even when the key passed in is fine
+  expectDeny((await call(`Bearer ${t}`, { env: { VITE_SUPABASE_PUBLISHABLE_KEY: anonJwt } })).r, 500, 'publishable_key_invalid');
+  assert.equal(publishableKeyProblem(PUBLISHABLE), null);
+  assert.equal(publishableKeyProblem(undefined), 'missing');
+  assert.ok(!String(publishableKeyProblem('sb_secret_SHOULD_NOT_APPEAR')).includes('SHOULD_NOT_APPEAR'));
 });
 test('the public pair is fine: publishable key and URL in the environment', () => {
   assert.deepEqual(forbiddenSupabaseEnv({ VITE_SUPABASE_URL: URL_, VITE_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE, NODE_ENV: 'production' }), []);

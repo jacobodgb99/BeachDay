@@ -10,7 +10,7 @@ Status: **D-007 is Proposed, not accepted** (`docs/decisions.md`). Until the lea
 
 ## Keys: only the URL and the publishable key
 - The browser and the Functions use `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`). It is "Safe to expose online" and "only reaches what Row Level Security allows". Source: <https://supabase.com/docs/guides/api/api-keys>
-- A secret key (`sb_secret_…`) or the legacy `service_role` key bypasses RLS (`BYPASSRLS`). **Never create, set, ask for or paste one.** Functions fail closed if `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or any `sb_secret_` value is present, and the `dist/` scan fails on both.
+- A secret key (`sb_secret_…`) or the legacy `service_role` key bypasses RLS (`BYPASSRLS`). **Never create, set, ask for or paste one.** Functions fail closed (500) if `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` (the legacy shared HS256 secret), any `sb_secret_` value or a `service_role` JWT is present, or if the publishable key doesn't start with `sb_publishable_`. The `dist/` scan fails on the secrets.
 - Supabase deprecates `anon` and `service_role` "in early 2027". Disable them once the new keys work. Same source.
 
 ## Sessions and tokens
@@ -21,10 +21,13 @@ Status: **D-007 is Proposed, not accepted** (`docs/decisions.md`). Until the lea
 
 ## Verifying the bearer token in a Function (every request)
 1. Read `Authorization: Bearer <jwt>`. No header, wrong shape, or an empty value: **401**.
-2. Verify with `getClaims()` (local check against the JWKS) or a vetted JWT library such as `jose`, with an algorithm allow-list (ES256, RS256). Never accept `none`, and never accept HS256 when the project uses asymmetric keys. Source: <https://supabase.com/docs/guides/auth/jwts>
+2. Verify with a vetted JWT library such as `jose` against the project JWKS, with an algorithm allow-list (ES256, RS256) checked from the header before any key lookup. Never accept `none`, and never accept HS256 when the project uses asymmetric keys. `getClaims()` alone is not enough: it checks the signature and `exp` but accepts a wrong `iss` and `aud` (`knowledge/supabase-auth-engineer/examples/02-function-guard-jwt`). Source: <https://supabase.com/docs/guides/auth/jwts>
 3. Check `iss` (`https://<ref>.supabase.co/auth/v1`), `exp`, `sub`, and `role` = `authenticated`. Also check `aud` (expected `authenticated`; the JWT guide's example payload doesn't show it, to verify on a real token).
 4. `getClaims()` is local only with **asymmetric signing keys**. With the legacy shared secret it calls the Auth server like `getUser()`, and the JWKS endpoint "does not return any keys" without asymmetric keys. Enable asymmetric signing keys first. Sources: <https://supabase.com/docs/guides/auth/jwts>, <https://supabase.com/docs/guides/auth/signing-keys>
 5. `getUser(jwt)` is a network call to the Auth server and "can be used to base authorization rules on". Use it where revocation matters, such as Approve. Whether it rejects a token whose session was signed out is **to verify**. `getSession()` only reads storage and is never trusted on a server. Source: <https://supabase.com/docs/reference/javascript/auth-getuser> (also in <https://supabase.com/llms/js.txt>)
+
+## Routes and expiry
+Canonical routes: `/auth/callback` is the Google PKCE return only; `/auth/confirm?token_hash=…&type=email|recovery` is every email link (verify-only, behind a button, then `replaceState`). There is no `/auth/reset`. JWT expiry 900 s (`docs/security/console-rules.md` §1.4). Approve additionally needs a sign-in within 600 s and `getUser()`.
 
 ## The role is not in the token
 - `role` in the JWT is the Postgres role (`authenticated`), not our app role. The app role is `public.profiles.role`, read **per request with the caller's own token** under RLS (`supabase-row-level-security`). Do not use `user_metadata` or `raw_user_meta_data`: "Users can edit their own user metadata". Source: <https://supabase.com/docs/guides/auth/managing-user-data>

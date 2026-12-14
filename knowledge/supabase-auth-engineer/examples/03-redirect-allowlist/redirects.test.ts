@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { safeRedirectTo, safeNext, lintAllowList, type RedirectPolicy } from './redirects.ts';
 
 const ORIGIN = 'https://beach-day.example';
-const policy: RedirectPolicy = { allowedOrigins: [ORIGIN], allowedPaths: ['/auth/callback', '/auth/reset'] };
+const policy: RedirectPolicy = { allowedOrigins: [ORIGIN], allowedPaths: ['/auth/callback', '/auth/confirm'] };
 
 test('safeRedirectTo accepts the exact callback URLs (query kept, fragment never)', () => {
   assert.equal(safeRedirectTo(`${ORIGIN}/auth/callback`, policy), `${ORIGIN}/auth/callback`);
-  assert.equal(safeRedirectTo(`${ORIGIN}/auth/reset?from=email`, policy), `${ORIGIN}/auth/reset?from=email`);
+  assert.equal(safeRedirectTo(`${ORIGIN}/auth/confirm?from=email`, policy), `${ORIGIN}/auth/confirm?from=email`);
   assert.equal(safeRedirectTo(`${ORIGIN}:443/auth/callback`, policy), `${ORIGIN}/auth/callback`); // default port normalised
 });
 
@@ -33,12 +33,11 @@ test('safeRedirectTo rejects open-redirect and look-alike attempts', () => {
   for (const a of attempts) assert.equal(safeRedirectTo(a, policy), null, `should reject: ${String(a).slice(0, 80)}`);
 });
 
-test('safeRedirectTo: localhost only when development is switched on', () => {
-  const url = 'http://localhost:5173/auth/callback';
-  assert.equal(safeRedirectTo(url, policy), null);
-  assert.equal(safeRedirectTo(url, { ...policy, allowLocalhost: true }), url);
-  assert.equal(safeRedirectTo('http://localhost:5173/evil', { ...policy, allowLocalhost: true }), null);
-  assert.equal(safeRedirectTo('http://localhost.evil.example/auth/callback', { ...policy, allowLocalhost: true }), null);
+test('safeRedirectTo has no localhost exception (AUTH-RED-04)', () => {
+  for (const u of ['http://localhost:5173/auth/callback', 'https://localhost/auth/callback', 'http://127.0.0.1:5173/auth/confirm', 'http://localhost.evil.example/auth/callback'])
+    assert.equal(safeRedirectTo(u, policy), null, u);
+  // even if someone put localhost into the policy by mistake, http is still refused
+  assert.equal(safeRedirectTo('http://localhost:5173/auth/callback', { ...policy, allowedOrigins: ['http://localhost:5173'] }), null);
 });
 
 test('safeNext keeps same-origin paths', () => {
@@ -58,12 +57,23 @@ test('safeNext rejects off-site and obfuscated destinations (falls back)', () =>
 });
 
 test('lintAllowList accepts the production list', () => {
-  assert.deepEqual(lintAllowList([`${ORIGIN}/auth/callback`, `${ORIGIN}/auth/reset`], { productionOrigin: ORIGIN }), []);
+  assert.deepEqual(lintAllowList([`${ORIGIN}/auth/callback`, `${ORIGIN}/auth/confirm`], { productionOrigin: ORIGIN }), []);
 });
 
-test('lintAllowList flags localhost, preview wildcards, host wildcards, http and foreign origins', () => {
+test('lintAllowList flags every wildcard (even a lone *), localhost, http and foreign origins', () => {
   const bad = [
+    '*',                                               // a single star is still a wildcard
+    '**',
+    `${ORIGIN}/*`,
+    `${ORIGIN}/auth/*`,
+    `${ORIGIN}/auth/confirm?x=*`,
+    'https://*.beach-day.example/auth/callback',
+    `${ORIGIN}/auth/call?back`,
+    `${ORIGIN}/auth/[!x]allback`,
+    'http://localhost:3000/auth/callback',               // no localhost exception
     'http://localhost:3000/**',
+    'https://localhost/auth/callback',
+    'http://127.0.0.1:5173/auth/confirm',
     'https://**--my_org.netlify.app/**',
     `${ORIGIN}/**`,
     `${ORIGIN.replace('https', 'http')}/auth/callback`,
@@ -72,4 +82,12 @@ test('lintAllowList flags localhost, preview wildcards, host wildcards, http and
   ];
   const flagged = new Set(lintAllowList(bad, { productionOrigin: ORIGIN }).map((f) => f.entry));
   for (const b of bad) assert.ok(flagged.has(b), `should flag: ${b}`);
+});
+
+test('lintAllowList reports a wildcard as a wildcard (not as a parse error)', () => {
+  for (const w of ['*', `${ORIGIN}/*`]) {
+    const f = lintAllowList([w], { productionOrigin: ORIGIN });
+    assert.equal(f.length, 1);
+    assert.match(f[0].problem, /wildcard/);
+  }
 });

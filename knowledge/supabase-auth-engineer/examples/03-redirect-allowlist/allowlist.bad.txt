@@ -3,5 +3,8 @@
 http://localhost:3000/**
 https://**--my_org.netlify.app/**
 https://beach-day.example/**
+*
+https://beach-day.example/*
+http://localhost:5173/auth/callback
 http://beach-day.example/auth/callback
 https://beach-day.example.evil.example/auth/callback

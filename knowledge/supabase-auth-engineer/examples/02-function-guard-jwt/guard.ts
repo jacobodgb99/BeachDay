@@ -29,7 +29,20 @@ export function remoteJwks(supabaseUrl: string): JWTVerifyGetKey {
   return createRemoteJWKSet(new URL(`${supabaseUrl}/auth/v1/.well-known/jwks.json`));
 }
 
-const FORBIDDEN_ENV_NAMES = ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY'];
+// SUPABASE_JWT_SECRET is the legacy shared HS256 secret: whoever holds it can mint any token, so it must not exist (AUTH-ENV-01).
+const FORBIDDEN_ENV_NAMES = ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY', 'SUPABASE_JWT_SECRET'];
+
+const PUBLISHABLE_PREFIX = 'sb_publishable_';
+
+/**
+ * The only Supabase key the Functions may hold is the publishable key (AUTH-ENV-04). Requiring the prefix catches a
+ * pasted secret key, a legacy service_role JWT or a legacy anon JWT in the public slot. Returns a reason, never the value.
+ */
+export function publishableKeyProblem(key: unknown): string | null {
+  if (typeof key !== 'string' || key.length === 0) return 'missing';
+  if (!key.startsWith(PUBLISHABLE_PREFIX) || key.length <= PUBLISHABLE_PREFIX.length) return 'not an sb_publishable_ key';
+  return null;
+}
 
 function payloadRole(value: string): string | undefined {
   const parts = value.split('.');
@@ -58,6 +71,10 @@ const deny = (status: 401 | 403 | 500 | 503, code: string): GuardResult => ({ ok
 export async function requireSuperAdmin(req: Request, cfg: GuardConfig): Promise<GuardResult> {
   // 0. Fail closed if a key that bypasses RLS is configured. Checked before anything else, even for valid tokens.
   if (forbiddenSupabaseEnv(cfg.env ?? {}).length > 0) return deny(500, 'forbidden_supabase_key_configured');
+  // 0b. The key in use (and the public env var, when present) must be an sb_publishable_ key. Misconfiguration fails closed too.
+  const envKey = cfg.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (publishableKeyProblem(cfg.publishableKey) !== null || (envKey !== undefined && publishableKeyProblem(envKey) !== null))
+    return deny(500, 'publishable_key_invalid');
 
   // 1. Authorization: Bearer <jwt>. The browser never sends this header by itself, so cross-site requests lack it.
   const m = BEARER.exec(req.headers.get('authorization') ?? '');

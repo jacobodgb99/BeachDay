@@ -8,7 +8,7 @@ description: "Commit approved changes to GitHub with the REST API and a fine-gra
 Owner: agent-console-engineer. Shared by: security-expert, netlify-engineer, orchestrator. Full detail: `docs/04-agent-console.md` §4–5.3.
 
 ## Token (D-005)
-Fine-grained PAT, **only the BeachDay repo**, **Contents: Read and write**, no Workflows, 90-day expiry, stored as `GITHUB_TOKEN` in Netlify. Used only in the approve Function.
+Fine-grained PAT, **only the BeachDay repo**, **Contents: Read and write**, no Workflows, 90-day expiry, stored as `GITHUB_TOKEN` in Netlify. Used only in the approve Function. A second token, `GITHUB_READ_TOKEN` (same recipe, Contents **read-only**), is the only GitHub credential the background job holds, so a prompt-injected job has no write access. Both are visible to every Function on Free (D-004); a grep test keeps each in its one file.
 
 ## Atomic commit straight to `main` (D-003)
 1. `GET /repos/{o}/{r}/git/ref/heads/main` → head SHA → `GET …/git/commits/{sha}` → tree.
@@ -19,7 +19,7 @@ Fine-grained PAT, **only the BeachDay repo**, **Contents: Read and write**, no W
 Message: `agent(<name>): <summary>` + `Proposal: <id>` + `Approved-via: Beach Day Agent Console`. No `[skip ci]` on app changes.
 
 ## Guards
-Only when `context.deploy.context === "production"`; only after re-validating the allow-list and secret scan; only for a `pending` proposal claimed with an ETag write.
+Only when `context.deploy.context === "production"` and `CONSOLE_COMMITS_ENABLED === "true"`; only for a verified `super_admin` with a recent sign-in (D-007, Proposed) and a matching diff hash; only after re-validating the allow-list and secret scan; only for a `pending` proposal claimed with an ETag write.
 
 ## Rate limits
 Mutating requests **serially**, ~1 s apart; honour `retry-after`; secondary limits ≈ 80 content-creating requests/min.

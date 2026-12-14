@@ -1,22 +1,23 @@
 ---
 name: security-testing
-description: "Test Beach Day's security controls: 401/403 on every /api route, CSRF Origin checks, path allow-list bypass attempts, secret-pattern rejection, double-approve races, background-job retry idempotency, the production-context guard and the dist/ secret scan. Use before enabling the console's commit path, when console or Function code changes, and before releases."
+description: "Test Beach Day's security controls: the 401/403 matrix on every /api route (AUTH-API), RLS tests (AUTH-RLS), Approve re-auth and production-context tests (AUTH-APR), job MAC (AUTH-JOB), secret-key and dist/ scan guards (AUTH-ENV, AUTH-SCAN), redirect checks (AUTH-RED), path allow-list bypasses, double-approve races and Ward's SEC-01..SEC-20. Use before enabling the console's commit path, when console, auth or Function code changes, and before releases."
 ---
 
 # Security testing (Q3)
 
-Owner: qa-engineer. Shared by: security-expert, agent-console-engineer. Full list: `docs/05-testing-and-accessibility.md` §1.2.
+Owner: qa-engineer. Shared by: security-expert, agent-console-engineer. Full list: `docs/05-testing-and-accessibility.md` §1.2–1.9 (test ids) and `docs/security/threat-model.md` §3–4 (threat → test). Supabase Auth is **Proposed in D-007**; the `AUTH-LEGACY-*` password-gate tests are deleted, never skipped, when it is accepted.
 
-Must exist **before the commit path is enabled**:
-- Every `/api/*` route without a session → **401**; state-changing request with a wrong or missing `Origin` → **403**.
-- Login: wrong password throttled and locked out; cookie flags `HttpOnly; Secure; SameSite=Strict`.
-- Allow-list bypass attempts rejected at proposal **and** approve time, including a proposal tampered with directly in Blobs: `netlify/functions/x.mts`, `../etc/passwd`, `src/../netlify.toml`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, backslash and NUL paths, 11 files, 201 KB.
-- Content with `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY` or `process.env` in `src/**` → rejected.
-- Two concurrent approves → exactly one commit.
+Must exist **before the commit path is enabled**. All offline: Supabase and Claude are an injected `fetch` that records every call, tokens come from locally generated keys, never real secrets.
+- **AUTH-API** (every `/api/*` route, one exported route list so a new route fails a completeness test): no token, malformed, expired, wrong `iss`, wrong `aud`, `alg` none or HS256 confusion → **401**; role `user` or no profile → **403**; `super_admin` → 2xx; the role comes from `profiles`, never a claim. Supabase unreachable → **503**. Zero outbound calls on early refusals. Check order: env guard → Origin → token.
+- **AUTH-RLS** (PGlite model, later the real migrations): own row only, no role change by UPDATE, INSERT or DELETE, trigger defaults to `user`, metadata role ignored, `truncate` revoked.
+- **AUTH-APR** (Approve): not production or kill switch off → refused with no GitHub call; sign-in older than 600 s, `recovery` or `token_refresh` as the only method → `reauth_required`; `getUser()` mismatch → 401; diff hash changed → 409; two concurrent approves → exactly one commit; credit budget below 30 → refused (D-004).
+- **AUTH-JOB**: forged, expired, wrong-role or double-delivered job MAC → refused or runs once; `agent-run` accepts no bearer token and Approve accepts no job MAC.
+- **AUTH-ENV and AUTH-SCAN**: `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, an `sb_secret_` value or a `service_role` JWT in the environment → 500 on every Function; a publishable key without the `sb_publishable_` prefix → 500; the `dist/` scan fails on those and on any `VITE_*` other than the public pair, and passes `sb_publishable_…`.
+- **AUTH-RED**: only the two exact callback URLs, no wildcard (a lone `*` too), no localhost in production, `safeNext` rejects `//host` and `/\host`.
+- **Allow-list bypass** at proposal **and** approve time, including a proposal tampered with in Blobs: `netlify/functions/x.mts`, `../etc/passwd`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, the narrowed D-007 entries (`console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`), backslash and NUL paths, 11 files, 201 KB.
+- Content with `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `sb_secret_…`, a `service_role` JWT, or `process.env` in `src/**` → rejected.
 - Background job delivered twice (Netlify retry) → runs once.
-- Approve called with a non-production deploy context → refused, no GitHub call.
-- Credit budget below 30 → approve refused (D-004).
-- **Build output scan:** no secret values or key prefixes in `dist/` (our own scan; Netlify secret scanning is not on Free).
+- Logs redact `authorization`, `apikey`, cookies and JWT-shaped strings; the console stores nothing in web storage except Supabase's own key.
 - Model output with `<script>` or `<img onerror>` renders as text.
 
-Mock Claude, GitHub and Blobs; never use real secrets in tests.
+Live checks (SEC-01, SEC-02, SEC-17: the Auth server's rate limit, a wildcard redirect on a scratch project, pre-account takeover) are run by hand on a throwaway project, never in CI.

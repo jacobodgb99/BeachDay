@@ -12,7 +12,7 @@ Owner: netlify-engineer. Shared by: agent-console-engineer, software-architect, 
 [build]
   command = "npm run build"        # vite build + version.json + secret scan
   publish = "dist"
-  ignore  = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude).claude' ':(exclude)*.md' ':(exclude)tests'"
+  ignore  = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude).claude' ':(exclude)knowledge' ':(exclude)supabase' ':(exclude)*.md' ':(exclude)tests'"
 [build.environment]
   NODE_VERSION = "22"
 [functions]
@@ -31,7 +31,7 @@ Owner: netlify-engineer. Shared by: agent-console-engineer, software-architect, 
 `export const config = { path: "/api/...", rateLimit: {...} }`; background via `-background` suffix. Free plan: **2 code-based rate-limit rules** per project. Check the deploy context with `context.deploy.context`.
 
 ## Headers
-`public/_headers` or `[[headers]]`: CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `no-cache` for `sw.js`, `no-store` for `/api/*`.
+`public/_headers` is the one source (no `[[headers]]` beside it). Template `knowledge/netlify-engineer/examples/04-headers-and-csp/_headers.template`: `build-headers.mjs` fills `__SUPABASE_ORIGIN__` from `VITE_SUPABASE_URL` (CSP `connect-src` adds `https://<project-ref>.supabase.co`, proposed in D-007) and the build fails on a weaker CSP. Repeat the full security set in each block, put `/auth/*` after `/*` (`no-store`, `Referrer-Policy: no-referrer`), `no-cache` for `sw.js`; Functions set `no-store` on `/api/*` themselves. Build order: vite build, render `dist/_headers`, `version.json`, `dist/` scan.
 
 ## Local
 `netlify dev` runs the site, Functions, redirects, headers and Blobs locally.

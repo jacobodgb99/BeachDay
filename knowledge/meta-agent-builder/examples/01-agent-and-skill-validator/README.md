@@ -35,5 +35,6 @@ node meta-agent-builder/examples/01-agent-and-skill-validator/validate-agents.mj
 Results when written (2026-12-11):
 - The sample passes: 1 agent, 1 skill, 0 errors.
 - The real repo, **before** the "Before you answer" sections were added: 12 errors, one per agent, exit 1.
-- The real repo **after**: `12 agents, 32 skills, 0 errors, 1 warnings` (the orchestrator reports to the lead and has no "Report format" section). Exit 0.
-- After the brains checks were added: still `12 agents, 32 skills, 0 errors, 1 warnings`. Breaking it on purpose (`model: gpt` in `qa-engineer.md`, `sonnet` for Ward in the table) gave 3 errors and exit 1.
+- The real repo **after** (12 agents at the time): `12 agents, 32 skills, 0 errors, 1 warnings` (the orchestrator reports to the lead and has no "Report format" section). Exit 0.
+- After the brains checks were added (still 12 agents then): still `12 agents, 32 skills, 0 errors, 1 warnings`. Breaking it on purpose (`model: gpt` in `qa-engineer.md`, `sonnet` for Ward in the table) gave 3 errors and exit 1.
+- After `supabase-auth-engineer` (Juno) and three auth skills were added (D-007 Proposed): `13 agents, 35 skills, 0 errors, 1 warnings` (the same orchestrator warning). Re-run 2026-12-14 after the skills and roster were brought in line with the auth design: unchanged.

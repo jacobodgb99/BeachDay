@@ -10,7 +10,7 @@ Owner: software-architect. Shared by: netlify-engineer, agent-console-engineer, 
 ## Where code runs (D-001)
 | Browser (static, CDN) | Netlify Functions | Nowhere |
 |---|---|---|
-| Forecast UI, scoring, Open-Meteo calls (each user's own IP, CORS `*`), service worker, `beaches.json` | Agent Console APIs only: login, agents list, chat, jobs, proposals, approve (Claude API key + GitHub token) | Databases, VMs, other backends, NWS proxy (D-002) |
+| Forecast UI, scoring, Open-Meteo calls (each user's own IP, CORS `*`), service worker, `beaches.json` | Agent Console APIs only: agents list, chat, jobs, proposals, approve (Claude API key + GitHub token); each checks the Supabase token and `super_admin` role | VMs, other backends, NWS proxy (D-002). Hosted Supabase Auth with one `profiles` table is proposed in D-007, which amends D-001 |
 
 Open-Meteo is called **from the browser**, never from a Function: its limits are per IP and Netlify IPs get rate-limited sooner.
 
@@ -18,10 +18,11 @@ Open-Meteo is called **from the browser**, never from a Function: its limits are
 - `src/api/` Open-Meteo URL builders and normalisers (pure, typed).
 - `src/score/` scoring (pure functions, no DOM, no fetch).
 - `src/ui/` rendering; `src/pwa/` install/update; `src/console/` console front end.
-- `netlify/functions/` one file per API route; shared code in `netlify/functions/_lib/` (auth, allowlist, blobs, github, claude).
-- Data store: Netlify Blobs only (sessions, jobs, proposals, counters, audit).
+- `netlify/functions/` one file per API route; shared code in `netlify/functions/_lib/` (`supabase-auth.ts` token and role, `auth.ts` `requireSuperAdmin`, allowlist, blobs, github, claude).
+- `src/auth/` sign-in client and screens; `public/auth/` is for the two static auth pages `/auth/callback` (Google PKCE return only) and `/auth/confirm` (every email link). `supabase/` holds migrations (git only).
+- Data store: Netlify Blobs for the console (jobs, proposals, counters, audit). Users and roles live in Supabase (`auth.users` and `public.profiles`), proposed in D-007. The browser and Functions know only the project URL and the publishable key.
 
 ## Contracts
-Shared TypeScript types for `Beach`, `HourScore`, `DayScore`, `Proposal`, `Job`. Change a contract only with its owner and the architect, and update tests in the same change.
+Shared TypeScript types for `Beach`, `HourScore`, `DayScore`, `Proposal`, `Job`, and the auth contract (`src/types/auth.ts`). Functions import only types from `src/**`. Change a contract only with its owner and the architect, and update tests in the same change.
 
 Keep it simple: no framework unless it clearly pays for itself, few dependencies, nothing that needs a server.

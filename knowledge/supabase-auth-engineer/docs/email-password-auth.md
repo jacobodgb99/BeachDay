@@ -29,7 +29,7 @@ Beach Day:
 - "A `PASSWORD_RECOVERY` event will be emitted when the password recovery link is clicked." From `onAuthStateChange`: "`PASSWORD_RECOVERY`: Emitted instead of the `SIGNED_IN` event when the user lands on a page that includes a password recovery link in the URL. Use it to show a UI to the user where they can reset their password."
 - After the redirect "prompt them for a new password and call `updateUser()`": `supabase.auth.updateUser({ password: new_password })`.
 - Password-change hardening (dashboard options): "Require reauthentication when changing password" ("recently logged in" = "session was created within the last 24 hours"; `reauthenticate()` sends a nonce) and "Require current password when changing password" (`updateUser({ current_password, password })`). Source: password-security page.
-- "The password reset ... URL needs to be configured in your redirect URLs." Use an exact path, for example `https://<site>/auth/reset` (`redirect-urls-and-pkce.md`).
+- "The password reset ... URL needs to be configured in your redirect URLs." Use an exact path. Beach Day has no `/auth/reset` route: every email link goes to `https://<site>/auth/confirm?token_hash=...&type=email|recovery`, and `/auth/callback` is the Google PKCE return only (`redirect-urls-and-pkce.md`, `docs/architecture/auth.md` §6).
 
 Beach Day: a reset link is a login. Whoever opens it is signed in (event `PASSWORD_RECOVERY`) with a normal session and can reach any page the role allows; the UI forces the new-password form, but the server rule is unchanged: the Agents page still needs `role = super_admin`. Consider turning on "Require reauthentication" and "Require current password" for password changes (to verify the Free-plan availability of both).
 

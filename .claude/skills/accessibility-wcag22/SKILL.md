@@ -1,6 +1,6 @@
 ---
 name: accessibility-wcag22
-description: "Make Beach Day meet WCAG 2.2 AA: contrast and colour-independent meaning, target sizes, focus not obscured, no drag-only controls, live regions for updates and chat, screen readers (VoiceOver, TalkBack), and accessible console login. Use when designing, building or reviewing any screen, component or interaction."
+description: "Make Beach Day meet WCAG 2.2 AA: contrast and colour-independent meaning, target sizes, focus not obscured, no drag-only controls, live regions for updates and chat, screen readers (VoiceOver, TalkBack), and accessible sign-in (Supabase Auth, proposed in D-007). Use when designing, building or reviewing any screen, component or interaction."
 ---
 
 # Accessibility, WCAG 2.2 AA (D5)
@@ -16,7 +16,8 @@ Owner: ux-designer-apple-hig (Wren). Shared by: ui-designer-apple-liquid-glass, 
 - **2.5.8 Target size:** ≥ 24 × 24 px (we use ≥ 44 for main controls).
 - **3.2.6 Consistent help:** "About the score" in the same place everywhere.
 - **3.3.7 Redundant entry:** remember the chosen beach.
-- **3.3.8 Accessible authentication:** console login allows paste and password managers.
+- **3.3.8 Accessible authentication:** every sign-in, sign-up and set-new-password form allows paste and password managers (`autocomplete` `email`, `current-password`, `new-password`; no blocked paste, no cognitive test). Continue with Google follows Google's button rules. Flows and copy: `docs/design/ux/auth-flows.md`.
+- **3.3.1 / 3.3.3 Errors:** visible labels, errors tied to fields with `aria-describedby`, a polite live region for "Signing in…"; wording never reveals whether an account exists.
 - **4.1.3 Status messages:** forecast refresh, offline state and streaming chat announced via `aria-live="polite"` (not every token: announce completed messages).
 
 ## Screen readers

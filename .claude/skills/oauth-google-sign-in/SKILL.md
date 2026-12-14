@@ -11,7 +11,7 @@ Status: part of the Proposed D-007 design. Google's client secret lives only in 
 ## Setup the lead does (Google Cloud and Supabase)
 Source: <https://supabase.com/docs/guides/auth/social-login/auth-google>
 1. In the Google Auth Platform console create an OAuth client of type **Web application**.
-2. **Authorized JavaScript origins**: the app's origin (for example `https://<site>.netlify.app`, plus `http://localhost:<port>` only while developing, and remove it for production).
+2. **Authorized JavaScript origins**: the app's origin (for example `https://<site>.netlify.app`). Localhost belongs only in a separate development project, never in production.
 3. **Authorized redirect URIs**: the callback URL shown on the Supabase Google provider page (`https://<ref>.supabase.co/auth/v1/callback`). It is Supabase's address, not ours.
 4. Paste the Client ID and Client Secret into the Supabase dashboard (Providers, Google).
 5. Set up the consent screen (name, logo, privacy policy and terms links). Brand verification "may take a few business days".
@@ -29,7 +29,7 @@ await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo:
 ## Linking and abuse
 - Supabase "automatically links identities with the same email address to a single user". Keep "Confirm email" on, so that nobody can attach an unverified password sign-up to someone else's address (our design reasoning, Ward reviews). Source: <https://supabase.com/docs/guides/auth/auth-identity-linking>
 - A Google sign-in creates the `profiles` row through the same trigger, always as `'user'` (`supabase-row-level-security`).
-- No wildcard for Deploy Previews in Redirect URLs unless Ward accepts the risk (plan §3.8). Supabase itself recommends exact URLs in production.
+- Redirect URLs are exactly `<origin>/auth/callback` (this Google return) and `<origin>/auth/confirm` (email links). No wildcard of any kind, not even a single `*`, and no Deploy Preview or localhost entry: a `**--site.netlify.app/**` pattern is an open redirect to any host (`docs/security/console-rules.md` §9). Supabase itself recommends exact URLs in production.
 
 ## Button and flow
 - Follow Google's Sign-In branding guidelines for the button (logo, colours, wording): <https://developers.google.com/identity/branding-guidelines>. Wren cites the exact rules in `docs/design/ux/auth-flows.md`.

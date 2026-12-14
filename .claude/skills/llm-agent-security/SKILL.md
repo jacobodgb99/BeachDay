@@ -12,11 +12,17 @@ Owner: security-expert. Shared by: agent-console-engineer, meta-agent-builder, o
 2. **The model never commits.** Agent tools can only *propose* (`propose_change` stores a proposal). Only the approve Function commits, and only after **the human clicks Approve** (D-003).
 3. **Re-check on the server** at proposal time **and** approve time: allow-list, deny-list, sizes, secret scan. Never trust the browser or an earlier check.
 
-## Path rules (`netlify/functions/_lib/allowlist.ts`)
-- ALLOW: `src/**`, `public/**`, `index.html`, `console/index.html`, `tests/**`, `docs/**`, `README.md`.
+## Path rules (`netlify/functions/_lib/allowlist.ts`; authoritative list: `docs/security/console-rules.md` §3)
+- ALLOW: `src/**`, `public/**`, `index.html`, `tests/**`, `docs/**`, `README.md`.
 - DENY (wins): `netlify/**`, `netlify.toml`, `public/_headers`, `public/_redirects`, `.claude/**`, `.github/**`, `package.json`, lockfiles, `vite.config.*`, `tsconfig*.json`, `**/.env*`, `**/*.pem`, `**/*.key`, `public/sw.js`.
+- DENY, narrowed for D-007 (Proposed; the console can't rewrite its own diff view, install code or sign-in): `console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`.
 - Reject absolute paths, `..`, backslashes, NUL, > 200 chars, > 10 files, > 200 KB/file, binary.
-- Content scan: `sk-ant-`, `github_pat_`, `ghp_`, `BEGIN PRIVATE KEY`, and `process.env` in `src/**`.
+- Content scan: `sk-ant-`, `github_pat_`, `gh[pousr]_`, private keys, `sb_secret_`, any JWT whose payload says `"role":"service_role"`, `process.env` in `src/**`, and the Supabase session key (`sb-<ref>-auth-token`, `…-code-verifier`) outside `src/auth/**`.
+- Functions import only **types** from `src/**` (a runtime import would run approved agent code next to the secrets).
+- Red flags shown to the lead, not blocking: storage or cookie access, the word "supabase", navigation or `sendBeacon`, `eval`, new scripts or workers, new hosts.
+
+## Who may do what
+Only a signed-in `super_admin` (role from `public.profiles`, checked on every request) can chat with agents or Approve. Approve also needs a recent sign-in and the diff hash. Background jobs carry a MACed identity (`JOB_HMAC_KEY`), use a read-only GitHub token, and can only produce a proposal.
 
 ## Agents in Claude Code
 Least-privilege tools; experts can't spawn agents or message peers; `.claude/**` changes only through git with human review.
@@ -25,4 +31,4 @@ Least-privilege tools; experts can't spawn agents or message peers; `.claude/**`
 Daily token budget, ≤ 2 running jobs per session, ≤ 10 jobs/day, ~10 min per job, credit budget (D-004).
 
 ## Red flags in a proposal
-Network calls to new hosts, `eval`/`Function`, new `<script>` sources, reading cookies/storage, obfuscated code, edits that weaken safety copy.
+Network calls to new hosts, `eval`/`Function`, new `<script>` sources, reading cookies/storage, obfuscated code, edits that weaken safety copy or touch sign-in.
