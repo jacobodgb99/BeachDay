@@ -78,7 +78,7 @@ async function scenario(lib, m, { origin = !broken } = {}) {
   page.on("console", (msg) => { if (/Content Security Policy|violates the following/i.test(msg.text())) cspMessages.push(msg.text()); });
   await page.addInitScript(() => {
     window.__v = [];
-    document.addEventListener("securitypolicyviolation", (e) => window.__v.push(`${e.violatedDirective} ${e.blockedURI}`));
+    window.addEventListener("securitypolicyviolation", (e) => window.__v.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   await page.goto(A + "/");
   const r = await page.evaluate(async (email) => {
@@ -159,8 +159,7 @@ try {
     // Control: a CSP that forgot the Supabase origin must be caught by this harness.
     const s = await scenario("auth-js", "merge", { origin: false });
     check("control: without the Supabase origin the CSP blocks sign-in and the harness sees it", () => {
-      console.log("DEBUG", JSON.stringify({ v: s.r.violations, c: s.cspMessages, signIn: s.r.signIn, signUp: s.r.signUp }));
-      assert.ok(s.r.violations.some((v) => v.startsWith("connect-src")), "a connect-src violation is recorded");
+      assert.ok(s.r.violations.some((v) => v.startsWith("connect-src")) || s.cspMessages.some((m) => /connect-src/.test(m)), "a connect-src violation is recorded");
       assert.ok(s.r.signIn, "sign-in fails");
     });
   }

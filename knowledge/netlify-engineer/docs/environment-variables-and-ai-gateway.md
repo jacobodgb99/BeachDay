@@ -23,9 +23,26 @@ Sources:
 **Rule:** set our own `ANTHROPIC_API_KEY` in the Netlify UI, which disables the gateway for Anthropic. **Do not set `ANTHROPIC_BASE_URL`**, and assert at startup that it's unset, so calls go straight to `api.anthropic.com` and are billed by Anthropic, not in Netlify credits. Alternatively, turn off Netlify AI features for the team. See `examples/02-function-guards`.
 
 ## Beach Day variables
+Supabase Auth (D-007) is **Proposed**, not accepted. Until the lead accepts it, the accepted design still uses `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET`; the rows below are the proposed set.
+
 | Name | Secret | Set where | Used by |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | yes | Netlify UI (our own key, disables the gateway) | chat and job Functions |
-| `GITHUB_TOKEN` | yes | Netlify UI | approve Function |
-| `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` | yes | Netlify UI | session Function, guard |
-| `GITHUB_OWNER`, `GITHUB_REPO`, `AGENT_DAILY_TOKEN_BUDGET`, `CONSOLE_COMMITS_ENABLED` | no | Netlify UI (not `netlify.toml`: Functions can't see those) | Functions |
+| `GITHUB_TOKEN` | yes | Netlify UI | approve Function only (write PAT, D-005) |
+| `GITHUB_READ_TOKEN` | yes | Netlify UI | `agent-run` read tools only (fine-grained PAT, Contents **Read**, 90-day expiry like D-005) |
+| `JOB_HMAC_KEY` | yes | Netlify UI (at least 32 random bytes) | `jobs` and `agent-run` (MAC of the job identity) |
+| `VITE_SUPABASE_URL` | **no, public by design** | Netlify UI | the build (bundled into the browser) **and** Functions (`process.env`): `https://<ref>.supabase.co` exactly |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | **no, public by design** | Netlify UI | the build and Functions: must start `sb_publishable_` |
+| `GITHUB_OWNER`, `GITHUB_REPO`, `AGENT_DAILY_TOKEN_BUDGET`, `CONSOLE_COMMITS_ENABLED` | no | Netlify UI (not `netlify.toml`: Functions can't see those) | Functions. `CONSOLE_COMMITS_ENABLED` is the Approve kill switch: commits only when exactly `"true"` (doc 03 §7 lists `GITHUB_REPO` as `owner/repo` and `GITHUB_BRANCH` instead of `GITHUB_OWNER`; pick one) |
+| ~~`CONSOLE_PASSWORD_HASH`~~, ~~`SESSION_SECRET`~~ | | | **Removed** if D-007 is accepted |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any value containing `sb_secret_`, any JWT whose payload says `"role":"service_role"` | | | **Must never be set, under any name.** Every Function fails closed (500 `misconfigured`); `examples/02-function-guards` |
+
+## Supabase rules on the Free plan
+Sources: Supabase API keys <https://supabase.com/docs/guides/api/api-keys> (the publishable key is "Safe to expose online" and only reaches what RLS allows; secret keys and the legacy `service_role` JWT bypass RLS; legacy keys are deprecated "in early 2027"). Vite env <https://vite.dev/guide/env-and-mode>: "Variables prefixed with `VITE_` will be exposed in client-side source code after Vite bundling."
+- **Why the public pair is fine unscoped.** On Free every variable reaches the build, so a `VITE_` value is in `dist/`. That is intended for these two only. Anything else starting with `VITE_` is published, so the build must **fail if any other `VITE_*` variable exists** and if either value fails its pattern (`https://<ref>.supabase.co`, `sb_publishable_…`).
+- **The `dist/` scan** (security-expert owns the patterns, we run it): fail on `sb_secret_`, on a JWT whose payload has `"role":"service_role"`, and on the **values of an explicit named list** of secrets (`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN`, `JOB_HMAC_KEY`). Free has no "secret" flag, so there is no way to say "every secret"; the list is the control. Pass `sb_publishable_…` and the project URL.
+- **Runtime guard, not only a build check.** A secret key can be added in the UI after a build. So `examples/02-function-guards` refuses on every request, by name and by value, and logs only the variable names.
+- **Deploy Previews see the same values.** Previews can sign in by password (the Auth API accepts any origin), but their origins are not on the redirect allow-list, so OAuth and email links bounce to the Site URL. Approve is refused outside `production` (D-003). Tests mock Supabase.
+- **Rotation.** Add `GITHUB_READ_TOKEN` to the 90-day PAT reminder. Rotating `JOB_HMAC_KEY` only fails jobs queued in the last few minutes. There is nothing to rotate for the Supabase pair unless the lead regenerates the publishable key.
+- **A paused Supabase project** returns errors from the Auth and Data API, so the guard answers 503 and the console shows "Sign-in unavailable". It costs no Netlify credits and the forecast app is unaffected.
+- **Credits.** Supabase is billed separately. Each console request adds one Supabase round trip (about 0.1 s): at 10 credits per GB-hour that is about 0.0003 credits plus 0.0002 for the request, so roughly 0.5 credits per 1,000 console requests (Netlify credits page: web requests 2 per 10,000; compute 10 per GB-hour, <https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/how-credits-work/>). Sign-up and sign-in never reach a Function.

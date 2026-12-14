@@ -1,6 +1,8 @@
 # Beach Day netlify.toml (example). Docs: https://docs.netlify.com/build/configure-builds/file-based-configuration/
 [build]
-  command = "npm run build && node scripts/scan-dist.mjs dist"
+  # npm run build = vite build, then `node scripts/build-headers.mjs public/_headers dist/_headers`
+  # (fills the Supabase origin into the CSP), then dist/version.json, then the dist/ secret scan.
+  command = "npm run build && node scripts/build-headers.mjs public/_headers dist/_headers"
   publish = "dist"
   functions = "netlify/functions"
   # Exit 0 = cancel the build (saves 15 credits on Free), exit 1 = build.
@@ -14,21 +16,17 @@
 [functions]
   node_bundler = "esbuild"
 
-# The service worker must never be cached long, or updates stall.
-[[headers]]
-  for = "/sw.js"
-  [headers.values]
-    Cache-Control = "no-cache"
+# Static front-end routes. Netlify passes the query string (?code=, ?token_hash=) through 200 rewrites:
+# https://docs.netlify.com/manage/routing/redirects/redirect-options/#query-parameters
+[[redirects]]
+  from = "/console/*"
+  to = "/console/index.html"
+  status = 200
 
-[[headers]]
-  for = "/assets/*"
-  [headers.values]
-    Cache-Control = "public, max-age=31536000, immutable"
+[[redirects]]
+  from = "/auth/*"
+  to = "/auth/index.html"
+  status = 200
 
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    X-Frame-Options = "DENY"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+# HEADERS: none here on purpose. They live in public/_headers (template, example 04), one source of truth.
+# Function rate limits can't be set here either; they go in each Function's config (example 02).

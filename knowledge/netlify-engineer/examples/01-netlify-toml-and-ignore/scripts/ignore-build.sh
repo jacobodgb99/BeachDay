@@ -13,8 +13,8 @@ if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
 fi
 git diff --quiet "$base" "$head" -- . \
   ':(exclude)docs/**' ':(exclude).claude/**' ':(exclude)knowledge/**' \
-  ':(exclude)tests/**' ':(exclude)*.md'
+  ':(exclude)tests/**' ':(exclude)supabase/**' ':(exclude)*.md'
 status=$?
-if [ $status -eq 0 ]; then echo "ignore-build: only docs/agents/tests changed, skipping"; exit 0; fi
+if [ $status -eq 0 ]; then echo "ignore-build: only docs/agents/knowledge/tests/supabase changed, skipping"; exit 0; fi
 if [ $status -eq 1 ]; then echo "ignore-build: deployable files changed, building"; exit 1; fi
 echo "ignore-build: git error ($status), building to be safe"; exit 1

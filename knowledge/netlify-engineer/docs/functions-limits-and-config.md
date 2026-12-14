@@ -38,3 +38,6 @@ export const config: Config = { path: "/api/agents", method: ["GET"] };
 
 ## Bundling extra files
 `netlify.toml`: `[functions] included_files = [".claude/agents/*.md"]` ships the agent definitions with the Functions.
+
+## Rate limits and paths (pointer)
+`config.rateLimit` is per Function file, and the Free plan allows 2 rules. A `path` array is accepted (Functions API), but whether one file with several paths is one rule is not documented. Allocation for Beach Day and what to verify on a Deploy Preview: `headers-redirects-and-netlify-toml.md`, "Rate-limit rules with Supabase Auth". Example: `../examples/02-function-guards/approve.ts`.
