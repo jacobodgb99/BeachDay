@@ -4,7 +4,7 @@ import copy from "../../../../ux-designer-apple-hig/examples/02-copy-deck-lint/c
 
 // Copy comes from Wren's deck, so a reworded string fails here instead of drifting.
 const c = (key: string, vars: Record<string, string> = {}) =>
-  (copy as Record<string, { text: string }>)[key]!.text.replace(/\{(\w+)\}/g, (_, n) => vars[n] ?? `{${n}}`);
+  (copy as unknown as Record<string, { text: string }>)[key]!.text.replace(/\{(\w+)\}/g, (_, n) => vars[n] ?? `{${n}}`);
 
 const openSheet = async (page: import("@playwright/test").Page) => {
   await page.goto("/");

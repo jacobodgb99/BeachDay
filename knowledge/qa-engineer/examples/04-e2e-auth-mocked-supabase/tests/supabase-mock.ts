@@ -100,7 +100,7 @@ export const test = base.extend<Fixtures>({
     const behave = defaults();
     const calls: Call[] = [];
     await installSupabase(context, behave, calls);
-    await use({ behave, calls, signedIn: (u) => context.addInitScript(([k, v]) => localStorage.setItem(k, v), [STORAGE_KEY, JSON.stringify(sessionFor(u))] as const) });
+    await use({ behave, calls, signedIn: async (u) => { await context.addInitScript(([k, v]) => localStorage.setItem(k, v), [STORAGE_KEY, JSON.stringify(sessionFor(u))] as const); } });
   },
   agentCalls: async ({ context, supabase }, use) => {
     const calls: Call[] = [];
@@ -123,6 +123,6 @@ export { expect };
 
 /** Zero violations for WCAG 2.0 A/AA, 2.1 AA and 2.2 AA (the repo's gate is zero serious or critical; we ask for none). */
 export async function expectNoAxeViolations(page: import("@playwright/test").Page, label: string) {
-  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const r = await new AxeBuilder({ page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"] }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(r.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length} node(s)`), `axe on "${label}"`).toEqual([]);
 }
