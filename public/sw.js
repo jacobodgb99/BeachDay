@@ -6,12 +6,13 @@
 // so the browser installs the new worker and the old shell cache is dropped on activate.
 //
 // What it does (docs/02-pwa-installability.md section 3, knowledge/mobile-pwa-expert/docs/auth-in-installed-pwas.md section 5):
-//  1. Install: precaches the app shell ("/", the hashed JS and CSS that "/" references, offline page, icons, beaches.json).
+//  1. Install: precaches the app shell ("/", the hashed JS and CSS that "/" references, offline page, icons, beaches.json)
+//     and the info pages (/how-it-works/, /resources/, /guide/ plus their assets; a missing info page never blocks the install).
 //     It does NOT call skipWaiting(): the page asks for it (message SKIP_WAITING) after the person taps "Reload".
 //  2. Open-Meteo forecast and marine GETs: served from a small cache when younger than FRESH_MS (refreshed in the
 //     background), otherwise network first with a 4 s timeout and a stale cache as the fallback. Stamped with
 //     x-fetched-at so the UI can say "Last updated ...". This is the ONLY runtime cache.put besides /assets/* below.
-//  3. Navigations: "/" comes from the precache (instant, works offline). /auth/* is network first and never stored (offline it
+//  3. Navigations: "/" and the info pages come from the precache (instant, work offline). /auth/* is network first and never stored (offline it
 //     gets the exact "/" shell). /console/* and every other page is network only, falling back to /offline.html.
 //  4. Never touched (early return, no respondWith): non-GET, any request with an Authorization header, /api/*, and every
 //     cross-origin host except the two Open-Meteo hosts (so *.supabase.co and accounts.google.com are invisible to this worker).
@@ -32,6 +33,7 @@ const OPTIONAL = [
   "/icons/apple-touch-icon-180.png",
   "/icons/favicon-32.png",
 ];
+const INFO_PAGES = ["/how-it-works/", "/resources/", "/guide/"]; // precached, best effort
 const PRECACHED_PATHS = new Set(["/offline.html", "/offline.css", "/offline.js", ...OPTIONAL]);
 
 const OPEN_METEO_HOSTS = new Set(["api.open-meteo.com", "marine-api.open-meteo.com"]);
@@ -87,6 +89,8 @@ self.addEventListener("fetch", (event) => {
       // Single-use ?code= and token_hash live here. Network first, never stored. Offline: the exact "/" shell
       // (no ignoreSearch) so the app can say "Reconnect to finish signing in".
       event.respondWith(fetch(req).catch(async () => (await shellMatch("/", false)) ?? offlinePage()));
+    } else if (INFO_PAGES.includes(path)) {
+      event.respondWith(shellMatch(path, true).then((hit) => hit ?? networkFirstPage(req)));
     } else if (path === "/" || path === "/index.html") {
       // The shell. ignoreSearch so "/?source=pwa" and "/?code=..." find "/". The navigation response is never stored.
       event.respondWith(
@@ -117,10 +121,24 @@ async function precache() {
   await cache.put("/", home);
 
   // Vite writes content-hashed files under /assets/. Reading them from the HTML keeps this file free of build output names.
-  const assets = new Set();
-  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["'](\/assets\/[^"'?#\s]+)["']/g)) if (m[1]) assets.add(m[1]);
+  const assetsIn = (html) => [...html.matchAll(/\b(?:src|href)\s*=\s*["'](\/assets\/[^"'?#\s]+)["']/g)].map((m) => m[1]).filter(Boolean);
+  const assets = new Set(assetsIn(html));
   const mustHave = [...REQUIRED, ...assets].map((p) => new Request(p, { cache: "reload" }));
   await cache.addAll(mustHave); // all or nothing
+
+  // Info pages: best effort, so a page that is missing or fails never blocks an update of the app itself.
+  await Promise.allSettled(
+    INFO_PAGES.map(async (p) => {
+      const res = await fetch(new Request(p, { cache: "reload" }));
+      if (!res.ok || res.redirected) return;
+      const pageAssets = assetsIn(await res.clone().text()).filter((a) => !assets.has(a));
+      await Promise.all(pageAssets.map(async (a) => {
+        const r = await fetch(new Request(a, { cache: "reload" }));
+        if (r.ok) await cache.put(a, r);
+      }));
+      await cache.put(p, res); // the page is stored last, only once its assets are in
+    }),
+  );
 
   await Promise.allSettled(
     OPTIONAL.map(async (p) => {

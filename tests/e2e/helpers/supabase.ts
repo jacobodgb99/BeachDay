@@ -154,7 +154,7 @@ export async function installSupabase(context: BrowserContext, now: () => Date):
       // not be undone by the next page load. window.name survives same-tab navigations and is not web storage (SEC-15 stays checkable).
       const marker = `e2e-seeded-${++seeds}`;
       await context.addInitScript(([k, v, m]) => {
-        
+        if (window.name.includes(m)) return;
         window.name += m;
         localStorage.setItem(k, v);
       }, [STORAGE_KEY, JSON.stringify(s), marker] as const);
