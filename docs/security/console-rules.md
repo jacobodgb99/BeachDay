@@ -205,7 +205,7 @@ DENY  = [
 - `flowType: 'pkce'` is set explicitly and unit-tested (SEC-05). Email confirmation and reset are code-first (`verifyOtp`).
 - **`/auth/confirm` doesn't leave a session behind (review D7).** The link opens in whatever browser the mail app picked, sometimes on a device that isn't the person's, and on Free sessions never time out (auth.md §6), so a session left there is a standing refresh token.
   - `type=email`: call `signOut({ scope: 'local' })` right after `verifyOtp` succeeds. The page already tells the person to sign in, and the copy is unchanged.
-  - `type=recovery`: keep the session only for the new-password form. After `updateUser` succeeds, call `signOut({ scope: 'global' })` and show "Password changed. Sign in with your new password." (OWASP Forgot Password: "invalidate existing sessions".) The fresh sign-in also gives a `password` `amr`.
+  - `type=recovery`: keep the session only for the new-password form. After `updateUser` succeeds, call `signOut({ scope: 'global' })` and show "Password changed. Sign in with your new password." (OWASP Forgot Password: "Ask the user if they want to invalidate all of their existing sessions, or invalidate the sessions automatically", <https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html>.) The fresh sign-in also gives a `password` `amr`.
   - The in-app **code** path (no route) is unchanged: `others` scope after a reset, and that device stays signed in.
   - Residual: an abandoned recovery form leaves a `recovery` session in that browser. `recovery` never passes Approve (§1.1).
 - The service worker never touches `*.supabase.co`, `/api/*`, or `/auth/*` URLs with `code` or `token_hash` (Pip, AUTH-SW-01).

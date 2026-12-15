@@ -25,7 +25,7 @@ test("no bearer token → 401 no_token for every method; a session cookie authen
 });
 
 test("Approve only: a missing or malformed token is handed on (token null), so #1–#3 answer first (review D6)", () => {
-  for (const h of [{}, { authorization: "Bearer not-a-jwt" }]) {
+  for (const h of [{}, { authorization: "Bearer not-a-jwt" }] as Record<string, string>[]) {
     const r = run(req("POST", { ...h, "sec-fetch-site": "same-origin" }), true);
     assert.ok(r.ok); assert.equal(r.token, null);
   }

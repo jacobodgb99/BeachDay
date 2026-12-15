@@ -1,6 +1,6 @@
 # Testing Supabase Auth without Supabase: route mocks, seeded sessions, PGlite and a local JWKS
 
-Status: written 2026-12-11 for the **Proposed** D-007 design (not accepted). Runnable proof: `examples/04-e2e-auth-mocked-supabase` (browser) and `knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite`, `02-function-guard-jwt`, `03-redirect-allowlist` (server side). Evidence tags: **[sourced]** quote with link, **[tested]** run on 2026-12-11 (Playwright 1.63, Chromium; `@supabase/supabase-js` and `auth-js` 2.120.0), **[to verify]** not confirmed.
+Status: written 2026-12-11 for the Supabase Auth design, **D-007, Accepted 2026-12-14** (the lead's open questions on MFA, a console origin and sign-up stay open). Updated 2026-12-15 after the security review. Runnable proof: `examples/04-e2e-auth-mocked-supabase` (browser) and `knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite`, `02-function-guard-jwt`, `03-redirect-allowlist` (server side). Evidence tags: **[sourced]** quote with link, **[tested]** run on 2026-12-11 (Playwright 1.63, Chromium; `@supabase/supabase-js` and `auth-js` 2.120.0), **[to verify]** not confirmed.
 
 Sources:
 - Playwright, Mock APIs: <https://playwright.dev/docs/mock>
@@ -34,7 +34,7 @@ Sources:
 | `signInWithPassword` | `POST /auth/v1/token?grant_type=password`, body `{email, password}`, header `apikey` | 200 with `{access_token, token_type, expires_in, expires_at, refresh_token, user}`; 400 `{code, error_code: 'invalid_credentials', msg}` |
 | `signUp` | `POST /auth/v1/signup` | 200 with a user (no session while "Confirm email" is on) |
 | `resetPasswordForEmail` | `POST /auth/v1/recover` | 200 `{}`; 429 with `error_code` `over_email_send_rate_limit` or `over_request_rate_limit` |
-| `signOut({scope})` | `POST /auth/v1/logout?scope=local` or `global` | 204 |
+| `signOut({scope})` | `POST /auth/v1/logout?scope=local`, `global` or `others` | 204 |
 | `verifyOtp` (typed code) | `POST /auth/v1/verify`, body `{email, token, type: 'email' \| 'recovery'}` | session, or 403 `otp_expired` (the status is a guess) |
 | `verifyOtp` (email link) | `POST /auth/v1/verify`, body `{token_hash, type}`, from `/auth/confirm` after a tap | session, or 403 `otp_expired`; a hash works once |
 | `updateUser({ password })` | `PUT /auth/v1/user` with a Bearer token | 200 user, or 422 `weak_password` / `same_password` |
@@ -52,11 +52,20 @@ Notes:
 - **A mutation that survives can mean two guards.** In example 04 the "per-address email limit" mutation survived until both the condition and `classify()` were changed. Check which before declaring a test weak.
 
 - **Canonical routes (2026-12-14):** `/auth/callback` is the Google PKCE return only, and `/auth/confirm?token_hash=…&type=email|recovery` is every email link. Email flows are code-first. The tests assert that `emailRedirectTo` and `redirectTo` for emails are `<origin>/auth/confirm`, that Google's is `<origin>/auth/callback`, that nothing is verified until the Continue tap (a mail scanner opening the link must not use it up), and that a `token_hash` at `/auth/callback` verifies nothing. Source: `docs/architecture/auth.md` §7; Supabase's scanner warning: <https://supabase.com/docs/guides/auth/auth-email-templates>.
+- **Sessions after an email link (security review D7, 2026-12-14).** `verifyOtp({ token_hash })` stores a session in the browser that opened the link, which may not be the person's. So `type=email` calls `signOut({ scope: 'local' })` as the very next Auth call after `verifyOtp`, and `type=recovery` keeps the session only for the new-password form, then calls `signOut({ scope: 'global' })` after `updateUser` succeeds (copy `auth.recovery.doneLink`, "Password changed. Sign in with your new password."). The typed-code path in the sheet is different on purpose: `others`, the device stays signed in, copy `auth.recovery.done`. Assert the **order** of the recorded calls (`PUT /auth/v1/user` then `POST /auth/v1/logout?scope=global`), the scope in each path, that a refused password (`weak_password`) signs nobody out, and that `localStorage` is empty afterwards. [tested 2026-12-15] Mutations to `others` and to no sign-out fail the named tests. Whether the real Auth server ends the other sessions is **[to verify]** by hand (doc 05 §1.7 check 11).
 - **A code verification signs the browser in.** A test that repeats the flow in one browser must clear the session key between runs, or the second pass lands on the signed-in view.
+
+## 2.1 Stable under load: the example's config
+
+The full runner once failed 8 of 33 cases on the `android` project while the same suite passed 33 of 33 alone (2026-12-14). No test depended on another; the cause was the run environment, so the fix is in the config, not in retries (a retry would hide the next real flake):
+- **Its own port.** 4173, 4174 and 4175 belong to the other qa and frontend examples, so this config uses 4177. A fixed port that another suite also answers on is a silent cross-talk risk.
+- **`reuseExistingServer: false`.** A server left from an earlier run (for example the `BROKEN=1` one) must never serve a later run; a busy port then fails loudly instead of testing the wrong build.
+- **One worker, `timeout` 60 s, `expect` and action timeouts 15 s, no retries.** Chromium plus axe on a loaded 4-core machine can overrun the 5 s `expect` default; about 45 s for the whole file on one worker is cheap.
+- Evidence: see the example README for the dates and numbers.
 
 ## 3. Server side: the guard matrix
 
-Use the shape of `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt/guard.test.ts` (35 tests, passing 2026-12-11):
+Use the shape of `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt/guard.test.ts` (35 tests, passing 2026-12-11; Juno's fix round for the review's F-01 to F-04 changes its codes and count, so re-read it before copying). **Assert contract codes only** (`no_token`, `invalid_token`, `not_super_admin`, `auth_unavailable`, `misconfigured`, plus `GateFailureCode`: `job_mac_not_accepted`, `not_production`, `commits_disabled`): a wrong role is `403 not_super_admin`, every env-guard failure is `500 misconfigured`, and the body is exactly `{"error": <code>}` (doc 05 `AUTH-API-11`, `AUTH-API-25`):
 - Generate an ES256 key pair per run; sign tokens with `jose`; serve the public key from `createLocalJWKSet`. A second key pair with the **same `kid`** is the forgery test.
 - Inject `fetch` for the Data API read and **record every call**. That lets a test assert two things at once: the role read used the **caller's** token and the publishable key, and a token rejected locally (`alg: none`, HS256) caused **zero** network calls.
 - Build the HS256 confusion token with the public key as the HMAC secret.
