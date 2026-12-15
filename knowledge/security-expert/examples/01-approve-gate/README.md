@@ -1,9 +1,9 @@
 # Example 1: the Approve gate (re-auth, MFA option, Auth-server check, diff-hash binding) and the job MAC
 
-Design: Supabase Auth, D-007 (**Proposed**, not accepted). Rules: `docs/security/console-rules.md` §1. The gate runs after the standard guard has done its work: `knowledge/security-expert/examples/02-request-guard-csrf-origin`, then Juno's (supabase-auth-engineer) `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt`, which verifies the token and checks that `profiles.role` is `super_admin`. This example replaces `01-password-and-session` (the scrypt password gate, superseded by D-007).
+Design: Supabase Auth, D-007 (**Accepted** 2026-12-14). Rules: `docs/security/console-rules.md` §1. The gate runs after the standard guard has done its work: `knowledge/security-expert/examples/02-request-guard-csrf-origin`, then Juno's (supabase-auth-engineer) `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt`, which verifies the token and checks that `profiles.role` is `super_admin`. This example replaces `01-password-and-session` (the scrypt password gate, superseded by D-007).
 
 What good looks like, in order (cheap refusals first, so most attacks cost no network call):
-1. **No job MAC as authority.** A request carrying `x-job-mac` gets 403.
+1. **No job MAC as authority.** A request carrying `x-job-mac` gets 403. The request guard (example 02) already refuses it on every browser route; this is the second line.
 2. **Production context only** (D-003): `context.deploy.context === "production"`.
 3. **Kill switch:** `CONSOLE_COMMITS_ENABLED` must be exactly `"true"`.
 4. **`session_id`** must be a UUID and not the nil UUID. The Auth server checks the session only when one is present (`supabase/auth` `internal/api/auth.go`).
@@ -11,9 +11,10 @@ What good looks like, in order (cheap refusals first, so most attacks cost no ne
 6. **MFA** (the lead's option): with `requireAal2`, `aal` must be `aal2`. A fresh TOTP step-up counts as re-auth.
 7. **Auth server:** `GET /auth/v1/user` with the same token (`supabase.auth.getUser(jwt)`). A signed-out session (`session_not_found`), a deleted user (`user_not_found`), a banned user or any other 4xx gives 401. A 429, a 5xx or a network failure gives `503 auth_unavailable` (fail closed). The returned `id` must equal `sub`.
 8. **Credit budget** (D-004): at least 30 credits left. An unknown estimate counts as too low.
-9. **Status** `pending` only. The ETag claim to `approving` happens next, in the Function (Otto's commit example).
+9. **Status** `pending` only, from a strong read of the proposal. The Function keeps that read's ETag.
 10. **Diff-hash binding:** SHA-256 over `["beachday-proposal-v1", id, baseSha, [[path, action, sha256(content) | null], …]]`, with files sorted by path. The review screen shows the hash and sends it back with Approve. The server **recomputes** it from the stored proposal and compares with `timingSafeEqual`. Any change after review gives `409 proposal_changed`.
 11. **Re-validation:** the allow-list and content checks from example 03, again, at commit time.
+- **Then the claim** (in the Function, Otto's commit example): an ETag-conditional write of `approving`, conditioned on the ETag from #9. A 412 gives `409 not_pending`. A refusal at #9–#11 **writes nothing** to the proposal: it stays `pending`, with only an audit entry (review D4, console rules §1). `failed` is only for errors after the claim.
 12. The audit record holds the user id, session id, proposal id, diff hash and sign-in time. **Never a token.**
 
 **Named constants** (Tess's AUTH-APR-03 reads them; in the build they move to `netlify/functions/_lib/supabase-auth.ts`, exported under the same names): `REAUTH_WINDOW_S = 600`, `REAUTH_METHODS` (the six methods above), `SKEW_S = 30`, `MIN_CREDITS = 30`.

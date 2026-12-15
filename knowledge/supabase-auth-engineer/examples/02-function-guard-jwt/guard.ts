@@ -1,5 +1,12 @@
 // Guard for a Netlify Function: "a verified Supabase access token AND role super_admin, on every request".
 // Uses only the project URL and the publishable key. The secret / service_role key must not exist anywhere.
+//
+// Mapping to the contract in docs/architecture/auth.md section 2 (this example is one file; the build splits it):
+//   - the token checks, the profile read and the `standard` level are Juno's verifyAccessToken(token, "standard") in _lib/supabase-auth.ts;
+//   - the env guard, the bearer header and the JSON Response are Otto's requireSuperAdmin(req, level, opts) in _lib/auth.ts, which at
+//     the "approve" level first runs checks #1-#3 (GateFailureCode: job_mac_not_accepted, not_production, commits_disabled) from the
+//     request, env and { deployContext } alone, before it verifies the token (review decision D6). Those are not in this example;
+//     neither are reauth_required, mfa_required and the Auth-server getUser() of the approve level (checks #5-#7).
 import { decodeProtectedHeader, jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from 'jose';
 
 export interface GuardConfig {

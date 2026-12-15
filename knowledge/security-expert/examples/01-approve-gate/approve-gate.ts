@@ -1,6 +1,6 @@
 // The extra checks for POST /api/proposals/{id}/approve (docs/security/console-rules.md §1), on top of the standard guard
 // (bearer token verified locally: ES256, iss, aud, role, exp; then profiles.role === 'super_admin' read with the
-// caller's own token). Supabase Auth, D-007 (Proposed). No dependencies: node:crypto only.
+// caller's own token). Supabase Auth, D-007 (Accepted 2026-12-14). No dependencies: node:crypto only.
 //
 // Order: cheap local refusals first (no network), then the Auth-server call, then the proposal checks.
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -88,7 +88,8 @@ export async function approveGate(i: ApproveInput): Promise<GateResult> {
   if ((r.body as { id?: unknown } | undefined)?.id !== i.claims.sub) return no(401, "invalid_token");
   // 8. D-004 credit budget. Unknown counts as too low (fail closed).
   if (i.creditsLeft === null || !(i.creditsLeft >= MIN_CREDITS)) return no(409, "credit_budget_low");
-  // 9. Only a pending proposal (the ETag claim to "approving" comes next, in the Function).
+  // 9. Only a pending proposal, from a strong read. The ETag-conditional claim to "approving" comes AFTER #11, in the
+  //    Function, conditioned on this read's ETag. A refusal at #9–#11 writes nothing: the proposal stays pending (D4).
   if (i.proposal.status !== "pending") return no(409, "not_pending");
   // 10. Diff-hash binding: the stored proposal must be byte-for-byte what the reviewer saw. Recomputed, never read back.
   const expected = diffHash(i.proposal);

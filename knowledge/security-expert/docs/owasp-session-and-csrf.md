@@ -1,6 +1,6 @@
 # Sessions, token storage and CSRF (OWASP + MDN), adapted to Supabase bearer tokens
 
-> **Status:** rewritten for [D-007](../../../docs/decisions.md) (**Proposed**, not accepted). The `__Host-bd_session` cookie design is superseded. It stays accepted, and is described in doc 04 §5.2.1, until the lead accepts D-007.
+> **Status:** rewritten for [D-007](../../../docs/decisions.md) (**Accepted** by the lead on 2026-12-14). The `__Host-bd_session` cookie design is superseded; doc 04 §5.2.1 keeps it as history.
 
 Sources:
 - OWASP Session Management Cheat Sheet: <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html>
@@ -29,4 +29,5 @@ Sources:
 - We send no `Access-Control-Allow-*` headers and answer `OPTIONS` with 405, so a cross-origin page can never send it. OWASP: "requests with custom headers are automatically subject to the same-origin policy."
 - **Defence in depth, kept:** reject unsafe methods unless `Sec-Fetch-Site: same-origin`. When that header is missing, require `Origin` to equal the site origin. OWASP: "Sec-Fetch-Site … should be the primary signal" and "a fallback to standard origin verification headers is a mandatory requirement".
 - **New rule:** credentials are read **only** from the `Authorization` header, never from a cookie, a query string or the body. A future "convenience" cookie or `?access_token=` would bring CSRF (or log leaks) straight back.
+- **No mixed authority:** a request to a browser route that carries a job MAC (`x-job-mac`) gets `403 job_mac_not_accepted`, even with a valid bearer token. Refusals carry a code only (`{"error": "<code>"}`), never prose (console rules §2).
 - Runnable: `examples/02-request-guard-csrf-origin`.

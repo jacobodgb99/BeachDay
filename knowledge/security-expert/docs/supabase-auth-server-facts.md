@@ -1,6 +1,6 @@
 # Supabase Auth: facts verified at the source for the threat model
 
-Checked by Ward for T6 (Supabase Auth design, [D-007](../../../docs/decisions.md), **Proposed**). Read 2026-12-11, written up 2026-12-14. These are about how the **Auth server** behaves, which the guide pages don't spell out. Source: the open-source Supabase Auth server (`supabase/auth`, branch `master` after release v2.199.0 of 2026-11-25, <https://github.com/supabase/auth>), raw files fetched from `raw.githubusercontent.com`. **The hosted service may run a different version**, so every fact below that matters to a control also has a live test id (`docs/security/threat-model.md`).
+Checked by Ward for T6 (Supabase Auth design, [D-007](../../../docs/decisions.md), Proposed at the time, **accepted** by the lead on 2026-12-14). Read 2026-12-11, written up 2026-12-14. These are about how the **Auth server** behaves, which the guide pages don't spell out. Source: the open-source Supabase Auth server (`supabase/auth`, branch `master` after release v2.199.0 of 2026-11-25, <https://github.com/supabase/auth>), raw files fetched from `raw.githubusercontent.com`. **The hosted service may run a different version**, so every fact below that matters to a control also has a live test id (`docs/security/threat-model.md`).
 
 ## 1. `amr` timestamps don't move on refresh (re-auth at Approve can rely on them)
 - `internal/models/sessions.go`, `CalculateAALAndAMR`: every `amr` entry is built from the session's rows in `mfa_amr_claims`, `Timestamp: claim.UpdatedAt.Unix()`, newest first.

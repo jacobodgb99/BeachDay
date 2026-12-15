@@ -23,7 +23,7 @@ Only a signed-in account whose `public.profiles.role` is `super_admin` can use a
   │
   │ 2. every /api/* call: same origin, header  Authorization: Bearer <access token>
   ▼
-env guard ─▶ request guard ─▶ requireSuperAdmin(req)  ── in every Function except agent-run (§5.2)
+env guard ─▶ request guard ─▶ requireSuperAdmin(req, level[, { deployContext }])  ── every Function except agent-run (§5.2)
   ├─ env:     no Supabase secret / service_role key, ANTHROPIC_BASE_URL unset    ─▶ 500 misconfigured
   ├─ request: method, no x-job-mac, no token in the URL, Sec-Fetch-Site / Origin ─▶ 405 / 403 / 400 / 403
   ├─ approve only, before the token: production context, kill switch (local)     ─▶ 403
@@ -110,9 +110,8 @@ import { requireSuperAdmin, loadAgent, loadTranscript, checkBudget, recordUsage 
 const client = new Anthropic({ timeout: 55_000, maxRetries: 1 });
 
 export default async (req: Request) => {
-  const auth = await requireSuperAdmin(req, "standard");   // 401 / 403 / 503 / 500 as JSON (§5.2); Origin check too
-  if (!auth.ok) return auth.response;
-  const { caller } = auth;
+  const caller = await requireSuperAdmin(req, "standard"); // VerifiedCaller, or a ready JSON refusal (§5.2); Origin check too
+  if (caller instanceof Response) return caller;            // 400 / 401 / 403 / 405 / 500 / 503, code-only body
   const { agentId, conversationId, text } = await req.json(); // validate: schema, size caps
   const agent = await loadAgent(agentId);                   // from the bundled definitions; 404 if unknown
   const messages = await loadTranscript(caller.userId, conversationId, text); // server-side history; 404 if not this user's
@@ -271,7 +270,7 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 
 **The console uses the same session.** `/console/` loads the shared `src/auth` client. Before each `/api/*` call it takes the current access token from supabase-js (which refreshes it on its own) and sends it as `Authorization: Bearer <token>`. Reading the session in the browser is fine for **attaching** the token. Only the server decides.
 
-**The guard on every Function.** `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward) exports one function, `requireSuperAdmin(req, level, opts?)`, built on `_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward). At the `approve` level it takes `{ deployContext }` and runs §4 checks #1–#3 **before** it calls `verifyAccessToken(token, "approve")` (review D6, §4). Contract types: `AuthResult`, `VerifiedCaller`, `GuardLevel` (auth.md §2). The order is the security expert's ([`console-rules.md`](security/console-rules.md) §2): **env guard → request guard → token → role → route logic**. The first failing step answers, and nothing after it runs:
+**The guard on every Function.** `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward) exports one function with two overloads (auth.md §2): `requireSuperAdmin(req, "standard")` and `requireSuperAdmin(req, "approve", { deployContext })`, where the third argument is the required `ApproveGuardOptions` (the Function passes `context.deploy.context`). Both return `Promise<VerifiedCaller | Response>`: the caller on success, otherwise a ready JSON refusal. It is built on `verifyAccessToken(token, level): Promise<AuthResult>` in `_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward). At `approve` it runs §4 checks #1–#3 itself (their codes are the contract's `GateFailureCode`: `job_mac_not_accepted`, `not_production`, `commits_disabled`) **before** it reads the bearer header or calls `verifyAccessToken(token, "approve")` (review D6, §4). Contract types: `AuthResult`, `AuthFailureCode`, `GateFailureCode`, `ApproveGuardOptions`, `VerifiedCaller`, `GuardLevel` (auth.md §2). The order is the security expert's ([`console-rules.md`](security/console-rules.md) §2): **env guard → request guard → token → role → route logic**. The first failing step answers, and nothing after it runs:
 1. **Env guard:** fail closed with `500 misconfigured` on **every** env-guard failure (review D2), **even when the variable is empty**: a name matching `(^|_)SERVICE_(ROLE|KEY)` or `^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)` (case-insensitive; covers `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_JWT_SECRET`), a value that **contains** `sb_secret_` or is a JWT whose payload says `service_role`, or a missing or wrong public pair (the publishable key must start `sb_publishable_`). The canonical rule is console rules §6 (review F-03), with one implementation in `_lib/supabase-auth.ts`. The body never says which check failed; the log records the variable **names** only, never values (AUTH-ENV-07). Claude-calling Functions also refuse a set `ANTHROPIC_BASE_URL` ([D-006](decisions.md)), with the same `500 misconfigured`.
 2. **Request guard** (local only, no network call; `knowledge/security-expert/examples/02-request-guard-csrf-origin`):
    1. `OPTIONS` or a method the route doesn't serve: `405 method_not_allowed`, with no `Access-Control-Allow-*` header (no CORS anywhere on `/api/*`).
@@ -288,7 +287,7 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 - Earlier steps answer first: a misconfigured environment gives `500`, an `x-job-mac` header `403 job_mac_not_accepted`, a token in the URL `400`, each before the Origin check.
 - `GET` routes are not Origin-checked, so a `GET` with a bad `Origin` and no token gets `401`.
 
-**Failure codes** (JSON body `{"error": "<code>"}` only, `Cache-Control: no-store`, no upstream detail): `400 credentials_in_url` · `401 no_token`, `invalid_token`, `reauth_required`, `mfa_required` · `403 cross_site`, `job_mac_not_accepted`, `not_super_admin`, `not_production`, `commits_disabled` · `405 method_not_allowed` · `409 credit_budget_low`, `not_pending`, `proposal_changed` · `422 proposal_invalid` · `500 misconfigured` · `503 auth_unavailable`. **Bodies carry only these codes and the contract's `AuthFailureCode`s** (auth.md §2), never prose, internal sub-codes or the name of a variable (review D2). Finer reasons go to the log only. The console maps each code to Wren's copy.
+**Failure codes** (JSON body `{"error": "<code>"}` only, `Cache-Control: no-store`, no upstream detail): `400 credentials_in_url` · `401 no_token`, `invalid_token`, `reauth_required`, `mfa_required` · `403 cross_site`, `job_mac_not_accepted`, `not_super_admin`, `not_production`, `commits_disabled` · `405 method_not_allowed` · `409 credit_budget_low`, `not_pending`, `proposal_changed` · `422 proposal_invalid` · `500 misconfigured` · `503 auth_unavailable`. **Bodies carry only these codes, the contract's `AuthFailureCode`s and `GateFailureCode`s** (auth.md §2), never prose, internal sub-codes or the name of a variable (review D2). Finer reasons go to the log only. The console maps each code to Wren's copy.
 
 **Route table.** One owner for the checks: this table. Tess's 401/403 matrix (doc 05) runs against every row. Every row except `agent-run` refuses an `x-job-mac` header (step 2.2).
 
@@ -442,7 +441,7 @@ D-007 was accepted on 2026-12-14. The build starts once the security expert's bu
 
 1. **Supabase migration** (`supabase/`, supabase-auth-engineer, through git): `profiles`, the trigger, RLS and the revokes, tested like `knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite`. The lead does the dashboard setup (auth.md §14), including the ES256 signing key.
 2. **`_lib/supabase-auth.ts`** (supabase-auth-engineer, reviewed by Ward): `verifyAccessToken(token, level)`, with the env guard and the tests from `examples/02-function-guard-jwt`.
-3. **`_lib/auth.ts` `requireSuperAdmin`** (Otto, reviewed by Ward), built on step 2: the request guard in the §5.2 order (method, `x-job-mac`, URL credentials, `Sec-Fetch-Site`/Origin, bearer header), response mapping, `super_admin`, the negative role cache; the 401/403 matrix for every route in the table in §5.2.
+3. **`_lib/auth.ts` `requireSuperAdmin`** (Otto, reviewed by Ward), with the auth.md §2 overloads (`"standard"`, or `"approve"` with `ApproveGuardOptions`; #1–#3 before `verifyAccessToken`), built on step 2: the request guard in the §5.2 order (method, `x-job-mac`, URL credentials, `Sec-Fetch-Site`/Origin, bearer header), response mapping, `super_admin`, the negative role cache; the 401/403 matrix for every route in the table in §5.2.
 4. `/api/agents` (agent definitions bundled with the Function, not in `dist/`) + the console list UI with every state in §5.2.
 5. `/api/chat` streaming + chat UI (a11y: live region, see doc 05).
 6. GitHub read tools (`GITHUB_READ_TOKEN`) + `/api/jobs` with the MACed `JobIdentity` + `agent-run` background loop + polling UI.
