@@ -101,7 +101,9 @@ Ellis proposed six route codes in `src/types/console.ts` (`RouteFailureCode`). *
 | `proposal_stale` | 409 | After the claim, a proposed path changed on `main` since `baseSha` | The proposal becomes `stale` (not `failed`); the lead asks the agent to revise. Zero writes to `main`. |
 | `commit_failed` | 502 | After the claim, GitHub refused or failed (including after the one retry from step 1) | The proposal becomes `failed`. The body never carries GitHub's message; the log carries the status code only. **Before** marking `failed` after an ambiguous error (timeout, 5xx on the ref update), re-read `main` and look for a commit whose message has `Proposal: <id>`: if it is there, the proposal is `committed`, not `failed`. |
 
-`RedFlagKind` (`src/types/console.ts`) is **confirmed** as six kinds. `_lib/allowlist.ts` defines the exact patterns behind each (§3). Two more kinds are proposed to Ellis (Needs): `safety_copy` (a change to D-002 text, the NWS link, the lifeguard line or a `nwsSurfZoneUrl`) and `runs_locally` (`tests/**` code that reads the environment, spawns processes or touches the file system or network, which runs on a developer machine or in CI with real credentials).
+`RedFlagKind` (`src/types/console.ts`) is **confirmed** with eight kinds (Ellis added two on 2026-12-15). `_lib/allowlist.ts` defines the exact patterns behind each (§3) and emits all eight:
+- `safety_copy`: a line that names D-002 wording or its links (safe to swim, rip current, lifeguard, beach flags, NWS / `weather.gov`, `nwsSurfZoneUrl`, lightning, high surf, heat advisory, UV index) was added, removed or changed. A deleted file that had such lines counts too.
+- `runs_locally` (**Ward's definition, which wins over the type's comment**, Needs → Ellis to align it): code that runs outside a page view. That is every `tests/**` file, which runs on developer machines and in CI where real credentials sit in the environment, plus Node or runtime APIs (`node:`, `child_process`, `require(`, `process.*`) and persistent registrations (`registerProtocolHandler`, `periodicSync`, `backgroundFetch`, `pushManager`) anywhere.
 
 ## 3. Allow-list of paths agents may change (`_lib/allowlist.ts`, authoritative) **(any auth, plus the D-007 entries)**
 Checked at proposal time **and** at Approve (§1 #11). Deny wins.
@@ -126,6 +128,7 @@ DENY  = [
   "public/manifest.webmanifest",
   "public/console/**", "public/console.*", "public/auth.*", "public/api/**", "public/.well-known/**",
   "src/types/console.ts", "tests/unit/security/**", "tests/auth/**",
+  "src/ui/auth/**",                                     // added in wave 3 (review F-01)
 ]
 ```
 The code is the authority for the exact list: `netlify/functions/_lib/allowlist.ts` (`ALLOW`, `DENY`), tested in `tests/unit/security/allowlist.test.ts`.
@@ -138,6 +141,8 @@ The code is the authority for the exact list: `netlify/functions/_lib/allowlist.
 - **`public/.well-known/**`:** `assetlinks.json` or `apple-app-site-association` would let another app claim our links, including `/auth/callback?code=`.
 - **`src/types/console.ts`:** same reason as `src/types/auth.ts`: the Functions compile against it.
 - **`tests/unit/security/**`, `tests/auth/**`:** the allow-list tests and the 401/403 matrix enforce these rules, like `tests/security/**`.
+- **Folders (Juno's wave-3 finding):** a path that is a folder holding a denied path is denied too (`src/auth`, `src/types`, `tests/unit`, `src/ui`, …). A Git tree entry for a folder path, whether a delete or a create that replaces the folder with a file, would remove everything under it.
+- **`src/ui/auth/**`** (wave-3 review F-01): `auth/index.html` loads `src/ui/auth/landing.ts`, the code that handles `?code=`, `token_hash` and the recovery session.
 - **Case:** DENY is matched **case-insensitively**, so `Src/Auth/x.ts` or `.GIT/config` can't slip through on a case-insensitive checkout. ALLOW stays case-sensitive.
 
 - **Paths:** reject absolute paths, `..` and `.` segments, backslashes, NUL, drive letters, non-normalised paths and paths over 200 characters. At most 10 files and 200 KB per file. No binary. The action is `create`, `update` or `delete` only.
@@ -222,6 +227,11 @@ The code is the authority for the exact list: `netlify/functions/_lib/allowlist.
 - Logs redact `authorization`, `apikey`, cookies and any JWT-shaped string. Never log a token, a PKCE code, a `token_hash` or an email OTP. Failure logs carry the code (`invalid_token`, …), not the token or upstream body.
 - The audit log (Blobs `audit`) records approve and reject decisions with the user id, `session_id`, proposal id, diff hash and outcome.
 - **Chat drafts stay in memory only** (Wren's question in `auth-flows.md` §4.7). Nothing from the console goes into `localStorage`, `sessionStorage` or IndexedDB. Supabase's own session key is the only exception.
+- **Sunlight preference (decided 2026-12-15, wave 3):** the console and `/auth/` pages **may read** Sable's Sunlight flag (`src/ui/appearance.ts`), on these conditions:
+  - read-only, with a strict `=== "sun"` comparison (no parsing, never rendered, never used in a URL);
+  - those pages never write it, and nothing else is read from web storage there;
+  - the reader runs from a deny-listed module (`src/auth/**`, `src/console/**`), not by importing agent-editable `src/ui/**` code into those pages (review F-01).
+  - A display preference holds no secret, so reading it is harmless. The risk is the code that reads it, not the value.
 
 ## 8. Rate limits (Free plan: 2 code-based rules)
 **Confirmed, my security view: doc 04 §5.5 option B.**

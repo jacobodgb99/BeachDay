@@ -1,0 +1,7 @@
+# Supabase → Authentication → URL Configuration → Redirect URLs, for the PRODUCTION project (auth.md §7, console rules §9).
+# Replace {{PRODUCTION_ORIGIN}} with the site's https origin (no trailing slash) when pasting. Nothing else goes in the list:
+# no wildcard of any kind (a ** host pattern is a verified open redirect, SEC-02), no Deploy Preview, no http, no localhost
+# (localhost lives only in a separate development project). Site URL = {{PRODUCTION_ORIGIN}}.
+# Linted by tests/unit/auth/redirect-allowlist.test.ts (AUTH-RED-04). Lines starting with # and blank lines are ignored.
+{{PRODUCTION_ORIGIN}}/auth/callback
+{{PRODUCTION_ORIGIN}}/auth/confirm

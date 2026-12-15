@@ -2,7 +2,7 @@
 // the [build] ignore command. Run: npx vitest run tests/unit/build
 // Fake secrets only. Nothing here reads or prints a real value.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -221,5 +221,84 @@ describe("netlify.toml", () => {
     expect(toml).toMatch(/from = "\/console\/\*"/);
     expect(toml).toMatch(/from = "\/auth\/\*"/);
     expect(existsSync(join(ROOT, "scripts/ignore-build.sh"))).toBe(true);
+  });
+});
+
+// ---- docs/05 section 1.3 AUTH-SCAN: the dist/ secret scan ----
+describe("AUTH-SCAN", () => {
+  const dirWith = (files) => {
+    const d = mk();
+    for (const [name, content] of Object.entries(files)) writeFileSync(join(d, name), content);
+    return d;
+  };
+  const SB_SECRET = "sb_secret_EXAMPLEFAKEFAKEFAKE";
+
+  it("AUTH-SCAN-01 sb_secret_ in a .js, .html, .json, .map or .webmanifest file fails", () => {
+    for (const ext of ["js", "html", "json", "map", "webmanifest"]) {
+      const hits = scan(dirWith({ [`f.${ext}`]: `x ${SB_SECRET} y` }), {});
+      expect(hits.join(), ext).toContain(`f.${ext}`);
+      expect(hits.join(), ext).toContain("Supabase secret key");
+    }
+  });
+  it("AUTH-SCAN-02 a service_role JWT in a minified one-line bundle fails", () => {
+    expect(scan(dirWith({ "a.js": `var a=1;var k="${jwt("service_role")}";var b=2;` }), {}).join()).toContain("service_role");
+  });
+  it("AUTH-SCAN-03 sk-ant-, github_pat_, ghp_ and BEGIN PRIVATE KEY fail", () => {
+    for (const text of ["sk-ant-api03-EXAMPLEFAKEFAKE", "github_pat_11EXAMPLEFAKEFAKEFAKE_01234", "ghp_0123456789abcdefghijklmnopqrstuvwxyz", "-----BEGIN PRIVATE KEY-----"]) {
+      expect(scan(dirWith({ "a.js": text }), {}).length, text.slice(0, 8)).toBeGreaterThan(0);
+    }
+  });
+  it("AUTH-SCAN-04 the value of JOB_HMAC_KEY, GITHUB_TOKEN, GITHUB_READ_TOKEN and ANTHROPIC_API_KEY in dist/ fails", () => {
+    for (const name of ["JOB_HMAC_KEY", "GITHUB_TOKEN", "GITHUB_READ_TOKEN", "ANTHROPIC_API_KEY"]) {
+      const value = `fake-${name.toLowerCase()}-0123456789`;
+      expect(scan(dirWith({ "a.js": `k="${value}"` }), { [name]: value }).join(), name).toContain(name);
+    }
+    // minimum length: a short value is ignored to avoid noise
+    expect(scan(dirWith({ "a.js": "k=short" }), { JOB_HMAC_KEY: "short" })).toEqual([]);
+  });
+  it("AUTH-SCAN-05 sb_publishable_ and the project URL pass", () => {
+    expect(scan(dirWith({ "a.js": `"${KEY_OK}" "${URL_OK}"` }), { ...PAIR })).toEqual([]);
+  });
+  it("AUTH-SCAN-06 a legacy anon JWT passes while a service_role JWT fails (fixtures side by side)", () => {
+    expect(scan(dirWith({ "a.js": jwt("anon") }), {})).toEqual([]);
+    expect(scan(dirWith({ "a.js": jwt("service_role") }), {}).length).toBeGreaterThan(0);
+  });
+  it("AUTH-SCAN-07 the scan reads the built dist/, not src/, and exits non-zero so the build fails", () => {
+    const root = mk();
+    mkdirSync(join(root, "src"));
+    mkdirSync(join(root, "dist"));
+    writeFileSync(join(root, "src", "a.ts"), `const k="${SB_SECRET}";`); // outside dist/: not scanned
+    writeFileSync(join(root, "dist", "a.js"), "var a=1;");
+    expect(scan(join(root, "dist"), {})).toEqual([]);
+    writeFileSync(join(root, "dist", "b.js"), `var k="${SB_SECRET}";`);
+    const cli = spawnSync("node", [join(ROOT, "scripts/scan-dist.mjs"), join(root, "dist")], { env: { PATH: process.env.PATH }, encoding: "utf8" });
+    expect(cli.status).toBe(1);
+  });
+  it("AUTH-SCAN-08 the failure message names the file and the pattern, never the secret value", () => {
+    const value = "fake-value-ZZZ-0123456789-abcdef";
+    const d = dirWith({ "leak.js": `a="${SB_SECRET}" b="${value}"` });
+    const cli = spawnSync("node", [join(ROOT, "scripts/scan-dist.mjs"), d], { env: { PATH: process.env.PATH, JOB_HMAC_KEY: value }, encoding: "utf8" });
+    const out = cli.stdout + cli.stderr;
+    expect(cli.status).toBe(1);
+    expect(out).toContain("leak.js");
+    expect(out).toContain("Supabase secret key");
+    expect(out).toContain("JOB_HMAC_KEY");
+    expect(out).not.toContain(value);
+    expect(out).not.toContain(SB_SECRET);
+  });
+  it("AUTH-SCAN-09 a clean build passes (no false positive on the real dist/)", { timeout: 120_000 }, () => {
+    const copy = mk();
+    const skip = new Set(["node_modules", "dist", ".git", "knowledge", "docs", "test-results", "playwright-report"]);
+    cpSync(ROOT, copy, { recursive: true, filter: (src) => !skip.has(src.slice(ROOT.length + 1).split("/")[0] ?? "") });
+    symlinkSync(join(ROOT, "node_modules"), join(copy, "node_modules"));
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, BEACHDAY_LOCAL_BUILD: "1" };
+    const r = spawnSync("npm", ["run", "build"], { cwd: copy, env, encoding: "utf8" });
+    expect(r.stdout + r.stderr).toContain("scan-dist: dist/ is clean");
+    expect(r.status).toBe(0);
+  });
+  it("AUTH-SCAN-10 any VITE_ variable other than the public pair fails the scan", () => {
+    const d = dirWith({ "a.js": "var a=1;" });
+    expect(scan(d, { ...PAIR })).toEqual([]);
+    expect(scan(d, { ...PAIR, VITE_EXTRA: "1" }).join()).toContain("VITE_EXTRA");
   });
 });
