@@ -54,7 +54,8 @@ export function supabaseOrigin(raw) {
   const ok =
     u.protocol === "https:" && /^[a-z0-9]+\.supabase\.co$/.test(u.hostname) && u.port === "" && u.username === "" &&
     u.password === "" && u.pathname === "/" && u.search === "" && u.hash === "";
-  return ok ? u.origin : null;
+  // The raw string must be the bare origin: a trailing slash is rejected because the Functions' guard rejects it too.
+  return ok && raw === u.origin ? u.origin : null;
 }
 
 /** Names of variables caught by the canonical forbidden rule (by name, or by value: sb_secret_ or a service_role JWT). */

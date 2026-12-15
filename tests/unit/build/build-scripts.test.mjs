@@ -61,7 +61,7 @@ describe("checkEnv", () => {
   });
   it("rejects half a pair, a custom domain, a path, and a legacy or secret key", () => {
     expect(checkEnv({ BEACHDAY_LOCAL_BUILD: "1", VITE_SUPABASE_URL: URL_OK }).errors.join()).toContain("VITE_SUPABASE_PUBLISHABLE_KEY");
-    for (const bad of ["https://auth.example.com", `${URL_OK}/rest`, "http://abc.supabase.co", "https://*.supabase.co", "https://a.b.supabase.co"]) {
+    for (const bad of ["https://auth.example.com", `${URL_OK}/rest`, "http://abc.supabase.co", "https://*.supabase.co", "https://a.b.supabase.co", `${URL_OK}/`, ` ${URL_OK}`]) {
       expect(checkEnv({ ...PAIR, VITE_SUPABASE_URL: bad }).errors.length).toBeGreaterThan(0);
     }
     for (const bad of [jwt("anon"), "sb_secret_FAKEFAKEFAKEFAKE", "publishable"]) {
