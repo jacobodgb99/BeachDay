@@ -203,7 +203,7 @@ export function mountForecast(main: HTMLElement): void {
   function details(beach: Beach, result: ScoreResult | null): HTMLElement {
     return h("section", { class: "card stack stack--tight" },
       h("p", { class: "note-line mb-0" }, icon("info"), h("span", {}, t("notice.flags"))),
-      externalLink(t("link.rip"), beach.nwsSurfZoneUrl, { class: "btn btn--block link-external", icon: true }),
+      externalLink(t("link.rip"), beach.nwsSurfZoneUrl, { class: "btn btn--block link-external", icon: true, exactName: true }),
       h("p", { class: "text-subhead mb-0" }, t("notice.scoreMeaning")),
       result?.marineUsed ? h("p", { class: "text-footnote text-secondary mb-0" }, t("marine.source")) : null);
   }

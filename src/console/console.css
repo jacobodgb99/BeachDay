@@ -1,0 +1,29 @@
+/* Console-only layout on top of src/ui/tokens.css (Sable). Tokens only: no raw colours, no inline styles anywhere. */
+
+.console-label { margin: 0; font-size: var(--text-footnote); font-weight: var(--weight-semibold); }
+.console-list { margin: 0; padding-inline-start: var(--space-5); overflow-wrap: anywhere; }
+.console-list > li + li { margin-block-start: var(--space-1); }
+.console-count { margin: 0; }
+
+/* The composer: label, box, hint and error in one column; Send beside it. */
+.composer > .field { flex: 1 1 auto; min-inline-size: 0; }
+.composer { flex-wrap: wrap; }
+
+/* The decision sits after the diffs and is not sticky (console-flows §7: nothing may cover a focused line, WCAG 2.4.11). */
+.console-decision { display: grid; gap: var(--space-3); padding-block-start: var(--space-4); border-block-start: var(--stroke-hairline) solid var(--color-divider); }
+.console-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.console-actions .btn { flex: 1 1 8rem; }
+/* Approve is the full first row on phones, so it is never beside Reject (visual console.md §7). */
+.console-actions .btn--primary { flex-basis: 100%; }
+@media (min-width: 40rem) { .console-actions .btn--primary { flex: 2 1 12rem; } }
+
+.console-check { display: flex; align-items: center; gap: var(--space-3); min-block-size: var(--target-min); }
+.console-check input { inline-size: 1.5rem; block-size: 1.5rem; flex: none; }
+
+.console-diff > summary {
+  display: flex; align-items: center; min-block-size: var(--target-min);
+  padding-inline: var(--space-4); cursor: pointer;
+  font-size: var(--text-footnote); font-weight: var(--weight-semibold);
+}
+
+.view-head .btn { min-block-size: var(--target-min); }

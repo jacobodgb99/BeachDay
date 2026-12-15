@@ -152,11 +152,13 @@ export function chatView(ctx: Ctx, agent: AgentSummary): ChatView {
     const parser = createSseParser();
     let ended: "done" | "error" | null = null;
     try {
-      const reader = (r.res.body ?? new ReadableStream<Uint8Array>()).pipeThrough(new TextDecoderStream()).getReader();
+      if (!r.res.body) throw new Error("no body");
+      const reader = r.res.body.getReader();
+      const decoder = new TextDecoder();
       for (;;) {
         const { value, done: eof } = await reader.read();
         if (eof) break;
-        for (const frame of parser.push(value)) {
+        for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
           const ev = toChatEvent(frame);
           if (!ev || ended) continue;
           if (ev.event === "delta") {

@@ -2,7 +2,6 @@
 // polled every 2.5 s with GET /api/jobs/{id}. Only state changes are announced, never each step. Job text is untrusted: text only.
 // Cancel is not offered: the API has no cancel route in wave 1 (doc 04 §3.2).
 import type { JobCreated, JobRequest, JobState, JobStatus, Proposal } from "../../types/console.ts";
-import { t } from "../../ui/copy.ts";
 import { h, icon, nextId } from "../../ui/dom.ts";
 import { createSheet } from "../../ui/sheet.ts";
 import { failureKey, type Failure } from "../api.ts";
@@ -206,7 +205,3 @@ export function jobView(ctx: Ctx, jobId: string): View {
   void poll();
   return { element, heading, title: tc("job.title"), dispose: stop };
 }
-
-/** Error text a refused POST /api/jobs shows (exported for the chat's own sheet button). */
-export const jobFailureText = (f: Failure): string => tc(failureKey(f));
-export const tryAgainLabel = (): string => t("action.tryAgain");

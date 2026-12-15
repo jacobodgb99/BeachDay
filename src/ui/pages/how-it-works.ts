@@ -24,7 +24,7 @@ for (const s of structure.how) {
   const nodes = s.blocks.map((b) => block(s.id, b));
   if (s.id === "rip") {
     // The exact link text (D-002) sits right after the sentence that promises it.
-    nodes.splice(2, 0, h("p", {}, externalLink(t("link.rip"), lp("res.nwsSurfZone.url"), { icon: true })));
+    nodes.splice(2, 0, h("p", {}, externalLink(t("link.rip"), lp("res.nwsSurfZone.url"), { icon: true, exactName: true })));
   }
   frame.body.append(section(sectionId(s.id), tp(`how.${s.id}.title`), ...nodes));
 }

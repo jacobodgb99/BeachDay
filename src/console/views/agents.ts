@@ -52,7 +52,7 @@ function card(ctx: Ctx, a: AgentSummary): HTMLLIElement {
 export function agentsView(ctx: Ctx): View {
   const heading = h1(tc("console.title"));
   const agents = ctx.agents();
-  const element = h("div", { class: "stack" }, heading, h("p", { class: "lead" }, tc("console.subtitle")));
+  const element = h("div", { class: "stack" }, heading, h("p", { class: "lead" }, tc("console.subtitle")), h("p", {}, h("a", { href: "#/credits" }, tc("budget.link"))));
 
   if (agents.length === 0) {
     element.append(h("div", { class: "card" }, h("h2", { class: "card__title" }, tc("agents.empty.title")), h("p", {}, tc("agents.empty.body"))));
