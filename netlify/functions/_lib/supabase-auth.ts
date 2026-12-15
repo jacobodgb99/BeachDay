@@ -80,17 +80,20 @@ export type Env = Readonly<Record<string, string | undefined>>;
 export const FORBIDDEN_ENV_NAME = /(^|_)SERVICE_(ROLE|KEY)|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)/i;
 /** The public key slot must hold a publishable key (never a secret key or a legacy JWT). */
 export const PUBLISHABLE_KEY_PATTERN = /^sb_publishable_[A-Za-z0-9_-]{10,}$/;
-const JWT_IN_TEXT = /eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
-
-/** True if the text CONTAINS a JWT whose payload says role=service_role (the legacy key that bypasses RLS). */
+/**
+ * True if the text CONTAINS a JWT-shaped token whose payload mentions service_role (the legacy key that bypasses RLS).
+ * Same approach as allowlist.ts (Ward, F-05): split the text into dot-separated tokens and decode every middle part, so a
+ * header or payload that doesn't start with `eyJ` (for example JSON written as `{ "role"…`) can't slip through. Substring
+ * test on the decoded text, so spacing or key order in the JSON doesn't matter. Linear in the input.
+ */
 export function hasServiceRoleJwt(text: string): boolean {
-  for (const m of text.matchAll(JWT_IN_TEXT)) {
-    const part = m[0].split(".")[1] ?? "";
-    try {
-      const payload: unknown = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-      if (isRecord(payload) && payload.role === "service_role") return true;
-    } catch {
-      /* not a JWT after all */
+  for (const token of text.split(/[^A-Za-z0-9_\-+/=.]+/)) {
+    const parts = token.split(".");
+    if (parts.length < 3) continue;
+    for (let i = 1; i < parts.length - 1; i++) {
+      const part = parts[i] ?? "";
+      if (part.length < 10) continue;
+      if (Buffer.from(part, "base64").toString("utf8").includes("service_role")) return true;
     }
   }
   return false;

@@ -238,7 +238,8 @@ export type RedFlagKind =
   | "new_script"     // new <script>, <iframe> or worker
   | "external_host"  // absolute URL to a host other than Open-Meteo or NWS
   | "safety_copy"    // touches safety wording (D-002: never "safe to swim"); Ward's allowlist.ts
-  | "runs_locally";  // code that runs on users' devices beyond a page view; Ward's allowlist.ts
+  | "runs_locally";  // runs outside a page view (console rules §2.1): every tests/** file, Node or runtime APIs
+                     // (node:, child_process, require(, process.*) and persistent registrations (pushManager, periodicSync, …)
 
 export interface RedFlag {
   readonly path: string;

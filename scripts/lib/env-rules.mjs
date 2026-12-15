@@ -21,22 +21,25 @@ export const PREFIXES = [
   ["Anthropic key", /sk-ant-[A-Za-z0-9_-]{10,}/],
   ["GitHub fine-grained token", /github_pat_[A-Za-z0-9_]{20,}/],
   ["GitHub classic token", /gh[pousr]_[A-Za-z0-9]{30,}/],
-  ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+  ["private key", /-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----/],
   ["Supabase secret key", /sb_secret_[A-Za-z0-9_-]{10,}/],
 ];
 
 export const PUBLISHABLE_KEY = /^sb_publishable_[A-Za-z0-9_-]{10,}$/;
 
-const JWT_RE = /eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
-
-/** True if the text holds a JWT whose payload says role=service_role (a legacy Supabase key that bypasses RLS). */
+/**
+ * True if the text holds a dotted token (3 or more parts) in which any MIDDLE part decodes (base64 or base64url) to text
+ * containing service_role: a legacy Supabase key that bypasses RLS. Deliberately loose (Ward F-05, same idea as
+ * allowlist.ts hasServiceRoleJwt): it needs no `eyJ` prefix and no valid JSON, so a re-encoded or truncated payload still fails.
+ */
 export function hasServiceRoleJwt(text) {
-  for (const m of text.matchAll(JWT_RE)) {
-    try {
-      const payload = JSON.parse(Buffer.from(m[0].split(".")[1] ?? "", "base64url").toString("utf8"));
-      if (payload && payload.role === "service_role") return true;
-    } catch {
-      /* not a JWT after all */
+  for (const token of text.split(/[^A-Za-z0-9_\-+/=.]+/)) {
+    const parts = token.split(".");
+    if (parts.length < 3) continue;
+    for (let i = 1; i < parts.length - 1; i++) {
+      const p = parts[i];
+      if (p.length < 10) continue;
+      if (Buffer.from(p, "base64").toString("utf8").includes("service_role")) return true;
     }
   }
   return false;

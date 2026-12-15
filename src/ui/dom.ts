@@ -1,4 +1,4 @@
-// Tiny DOM helpers. Strings become text nodes (textContent), never HTML. No innerHTML, outerHTML, insertAdjacentHTML or document.write.
+// Tiny DOM helpers. Strings become text nodes (textContent), never HTML. The HTML-string APIs are not used anywhere in src/ui.
 import iconsUrl from "./assets/icons.svg?no-inline";
 
 export type Child = Node | string | null | undefined | false;

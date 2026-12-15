@@ -175,6 +175,19 @@ describe("client options (SEC-05) and configuration", () => {
     expect(PASSWORD_MIN_LENGTH).toBeGreaterThanOrEqual(8);
   });
 
+  it("F-01: src/auth imports only its own modules, src/types and the supabase-js package (nothing other pages could change)", () => {
+    const dir = join(import.meta.dirname, "../../../src/auth");
+    const specifier = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)["'`]([^"'`]+)["'`]/gm;
+    for (const f of readdirSync(dir).filter((n) => /\.(ts|js|mts|mjs)$/.test(n))) {
+      const code = readFileSync(join(dir, f), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const m of code.matchAll(specifier)) {
+        const spec = m[1] ?? "";
+        const ok = /^\.\/[A-Za-z0-9_-]+\.ts$/.test(spec) || /^\.\.\/types\/[A-Za-z0-9_-]+\.ts$/.test(spec) || spec === "@supabase/supabase-js";
+        expect(ok, `${f} imports ${spec}`).toBe(true);
+      }
+    }
+  });
+
   it("src/auth holds no role logic, no metadata reads, no HTML sinks and writes no web storage of its own", () => {
     const dir = join(import.meta.dirname, "../../../src/auth");
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {

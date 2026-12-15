@@ -7,7 +7,7 @@ import { supabaseOrigin } from "./env-rules.mjs";
 
 export const PLACEHOLDER = "__SUPABASE_ORIGIN__";
 const OPEN_METEO = ["https://api.open-meteo.com", "https://marine-api.open-meteo.com", "https://geocoding-api.open-meteo.com"];
-const BASE_HEADERS = ["content-security-policy", "x-content-type-options", "referrer-policy", "permissions-policy"];
+const BASE_HEADERS = ["content-security-policy", "x-content-type-options", "referrer-policy", "permissions-policy", "strict-transport-security"];
 const KNOWN_HEADERS = new Set([...BASE_HEADERS, "cache-control"]);
 
 /** Parse a _headers file into [{ path, headers: [[name, value], ...] }] in file order. */
@@ -55,6 +55,7 @@ export function lintHeaders(text, { supabase }) {
     if (get(b, "content-security-policy")[0] !== baseCsp) problems.push(`${b.path}: CSP differs from /*`);
     if (get(b, "x-content-type-options")[0] !== "nosniff") problems.push(`${b.path}: nosniff missing`);
     if (get(b, "permissions-policy")[0] !== get(star, "permissions-policy")[0]) problems.push(`${b.path}: Permissions-Policy differs from /*`);
+    if (get(b, "strict-transport-security")[0] !== "max-age=31536000") problems.push(`${b.path}: Strict-Transport-Security must be "max-age=31536000"`);
   }
 
   const directives = Object.fromEntries(
@@ -90,6 +91,7 @@ export function lintHeaders(text, { supabase }) {
   need("/manifest.webmanifest", "cache-control", "no-cache");
   need("/assets/*", "cache-control", "public, max-age=31536000, immutable");
   need("/auth/*", "cache-control", "no-store");
+  need("/console/*", "cache-control", "no-store");
   need("/auth/*", "referrer-policy", "no-referrer");
   need("/*", "referrer-policy", "strict-origin-when-cross-origin");
   const order = blocks.map((b) => b.path);

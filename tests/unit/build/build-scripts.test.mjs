@@ -73,6 +73,14 @@ describe("checkEnv", () => {
     const all = JSON.stringify(checkEnv(env));
     for (const v of ["FAKEFAKEFAKEFAKE", "TOPSECRETVALUE", "TOPSECRETVALUE2"]) expect(all).not.toContain(v);
   });
+  it("F-05: a service_role JWT is found when the payload starts `{ \"role\"` (no eyJ), or when the header is not eyJ", () => {
+    const spaced = Buffer.from('{ "role" : "service_role" }').toString("base64url");
+    expect(spaced.startsWith("eyJ")).toBe(false);
+    expect(hasServiceRoleJwt(`aGVhZGVyaGVhZGVy.${spaced}.sigsigsig`)).toBe(true);
+    expect(hasServiceRoleJwt(`eyJhbGciOiJIUzI1NiJ9.${spaced}.`)).toBe(true);
+    expect(forbiddenEnv({ NOTE: `a.${spaced}.b` })).toEqual(["NOTE"]);
+    expect(hasServiceRoleJwt(`eyJhbGciOiJIUzI1NiJ9.${Buffer.from('{"role":"anon"}').toString("base64url")}.sig`)).toBe(false);
+  });
   it("hasServiceRoleJwt ignores non-JWT text", () => {
     expect(hasServiceRoleJwt("eyJhbGc.eyJub3Rqc29u.x")).toBe(false);
   });
@@ -94,6 +102,8 @@ describe("scan(dist)", () => {
     ["GitHub fine-grained token", "github_pat_11FAKEFAKEFAKEFAKEFAKE_0123456789"],
     ["GitHub classic token", "ghp_0123456789abcdefghijklmnopqrstuvwxyz"],
     ["private key", "-----BEGIN RSA PRIVATE KEY-----"],
+    ["private key", "-----BEGIN PGP PRIVATE KEY BLOCK-----"],
+    ["private key", "-----BEGIN ENCRYPTED PRIVATE KEY-----"],
     ["Supabase secret key", "sb_secret_FAKEFAKEFAKEFAKE"],
   ])("fails on a %s prefix", (label, text) => {
     expect(scan(dirWith(`x="${text}"`), {}).join()).toContain(label);
@@ -146,6 +156,10 @@ describe("headers", () => {
       const i = t.indexOf("/auth/*\n");
       return `${t.slice(i)}\n${t.slice(0, i)}`;
     },
+    "HSTS dropped in one block": (t) => t.replace(/(\/assets\/\*[\s\S]*?)  Strict-Transport-Security: [^\n]*\n/, "$1"),
+    "HSTS weakened": (t) => t.replace("max-age=31536000", "max-age=60"),
+    "/console/* not no-store": (t) => t.replace(/(\/console\/\*[\s\S]*?)Cache-Control: no-store/, "$1Cache-Control: no-cache"),
+    "/console/* block missing": (t) => t.replace(/\/console\/\*\n(  [^\n]*\n)+\n/, ""),
     "Cache-Control on /*": (t) => t.replace("/*\n", "/*\n  Cache-Control: public, max-age=3600\n"),
     "unreplaced placeholder": (t) => t.replace(URL_OK, "__SUPABASE_ORIGIN__"),
   };

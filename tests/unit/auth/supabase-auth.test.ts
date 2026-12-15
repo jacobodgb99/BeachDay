@@ -108,6 +108,22 @@ describe("env guard (AUTH-ENV, console rules §6.1)", () => {
     }
   });
 
+  it("AUTH-ENV-03 (F-05): a service_role JWT whose header or payload doesn't start with eyJ is still caught", async () => {
+    const b64 = (o: string) => Buffer.from(o).toString("base64url");
+    const spaced = `${b64('{ "alg": "HS256", "typ": "JWT" }')}.${b64('{ "iss": "supabase", "role": "service_role" }')}.c2lnbmF0dXJl`;
+    const keyOrder = `${b64('{"typ":"JWT","alg":"HS256"}')}.${b64('{\n "role" : "service_role", "iat": 1 }')}.c2lnbmF0dXJl`;
+    for (const t of [spaced, keyOrder]) {
+      expect(t.startsWith("eyJ")).toBe(false);
+      expect(hasServiceRoleJwt(t)).toBe(true);
+      expect(hasServiceRoleJwt(`key=${t};`)).toBe(true);
+      const r = rig({}, { env: { ...TEST_ENV, INNOCENT: t } });
+      expectFail(await r.verify(await lead(), "standard"), 500, "misconfigured");
+    }
+    const anon = `${b64('{ "alg": "HS256" }')}.${b64('{ "iss": "supabase", "role": "anon" }')}.c2lnbmF0dXJl`;
+    expect(hasServiceRoleJwt(anon)).toBe(false);
+    expect(forbiddenSupabaseEnv({ ...TEST_ENV, LEGACY_ANON: anon, URL: "https://api.github.com/repos/a.b.c", PATH: "/usr/bin:/bin" })).toEqual([]);
+  });
+
   it("AUTH-ENV-04: publishable key missing, a secret key, a legacy JWT, too short, or padded", async () => {
     const anonJwt = unsignedToken({ iss: "supabase", role: "anon", iat: 1, exp: 2 }, { alg: "HS256", typ: "JWT" }, "c2ln");
     for (const key of [undefined, "", "sb_publishable_", "sb_publishable_short", ` ${TEST_PUBLISHABLE_KEY}`, anonJwt, "sb_secret_abcdefghijkl"]) {

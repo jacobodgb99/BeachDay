@@ -64,6 +64,8 @@ There is no `session.mts`: sign-in moves to Supabase, so `/api/session` goes awa
 
 Module rules: `api` and `score` import nothing from `ui` and touch no DOM; the score returns structured reasons and advisories (`src/types/forecast.ts`), and `src/copy` words them, so the D-002 wording rules live in one place. `src/types/` holds types only, plus `as const` code lists (`API_ERROR_STATUS`).
 
+**Entry-reachable code is deny-listed (Ward's review F-01, High, decided 2026-12-15):** every JS/TS module that the `/auth/` or `/console/` entry can reach through its imports is on the console allow-list's DENY list (`src/auth/**`, `src/ui/auth/**`, `src/console/**`, `console/**`, `auth/**`, and anything they import). Those pages hold the lead's tokens and handle `?code=`/`token_hash`, so agent-editable code must never run there. JSON copy and CSS they load stay editable. A new import from these entries into an allowed module is a security change: move the module under a denied path or copy it there, and update `_lib/allowlist.ts` with Ward ([console rules](security/console-rules.md) §3).
+
 ## 3. Request flow
 
 ```text
