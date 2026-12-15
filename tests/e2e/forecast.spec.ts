@@ -3,6 +3,7 @@
 // Marked fixme only while index.html is the wave-0 stub; it switches on by itself when Remy replaces it. Finders live in helpers/ui.ts.
 import { c, ATTRIBUTION, FLAGS_NOTICE, NWS_LINK_TEXT } from "./helpers/copy.ts";
 import { expect, test } from "./helpers/fixtures.ts";
+import { claimsSafeToSwim } from "./helpers/safety.ts";
 import { fixmeWhileStub } from "./helpers/ui-state.ts";
 import { pickBeach, SCORE_LABEL } from "./helpers/ui.ts";
 
@@ -16,7 +17,7 @@ test.describe("forecast: today", () => {
     await expect(main.getByText(/\b(100|[1-9]?\d)\b/).first()).toBeVisible(); // and so is the number
     // The score reads out as "Great, score 86 of 100" (Wren's score.a11y): some element carries that accessible name.
     await expect(page.getByLabel(/^(Great|Good|Fair|Poor), score \d{1,3} of 100$/).first()).toBeAttached();
-    await expect(page.getByText(/safe (for|to) swim/i)).toHaveCount(0); // D-002
+    expect(claimsSafeToSwim(await page.locator("body").innerText())).toBe(false); // D-002: a denial is fine, a promise is not
     expect(openMeteo.calls.some((x) => x.kind === "forecast")).toBe(true);
   });
 
