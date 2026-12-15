@@ -58,7 +58,7 @@ Notes:
 ## 2.1 Stable under load: the example's config
 
 The full runner once failed 8 of 33 cases on the `android` project while the same suite passed 33 of 33 alone (2026-12-14). No test depended on another; the cause was the run environment, so the fix is in the config, not in retries (a retry would hide the next real flake):
-- **Its own port.** 4173, 4174 and 4175 belong to the other qa and frontend examples, so this config uses 4177. A fixed port that another suite also answers on is a silent cross-talk risk.
+- **A free random port per run** (set once in the config through `process.env`, so the workers inherit it). A fixed port that another suite or a second runner also answers on is a silent cross-talk risk: a `BROKEN=1` server (autocomplete off, paste blocked) serving a normal run fails AC-A2, which is what Ward's concurrent full runner saw.
 - **`reuseExistingServer: false`.** A server left from an earlier run (for example the `BROKEN=1` one) must never serve a later run; a busy port then fails loudly instead of testing the wrong build.
 - **One worker, `timeout` 60 s, `expect` and action timeouts 15 s, no retries.** Chromium plus axe on a loaded 4-core machine can overrun the 5 s `expect` default; about 45 s for the whole file on one worker is cheap.
 - Evidence: see the example README for the dates and numbers.

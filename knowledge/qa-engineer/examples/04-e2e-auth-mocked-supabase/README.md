@@ -12,7 +12,7 @@ Sources: Playwright mocking <https://playwright.dev/docs/mock>, Playwright authe
 - `site/`: stand-in for `src/auth` plus screens (`app.js` account sheet with the code form, `agents.js`, `callback.js`, `confirm.js`). It uses `flowType: 'pkce'` and `textContent` only. **Routes follow `docs/architecture/auth.md` §7:** `/auth/callback` is the Google (PKCE) return only; `/auth/confirm?token_hash=…&type=email|recovery` is every email link and verifies with `verifyOtp({ token_hash, type })` only after a Continue tap. Emails are **code-first**: the 6-digit code is typed in the sheet (`autocomplete="one-time-code"`, `verifyOtp({ email, token, type })`).
 - `tests/supabase-mock.ts`: the fixture (Supabase routes, `/api/agents` route, catch-all abort, pinned clock, axe helper).
 - `tests/auth.spec.ts`: 34 test runs: 28 behaviour tests plus 3 axe tests (sheet states, signed-in and Agents states, `/auth/confirm` states) that each run in light and dark.
-- `playwright.config.ts`: built to be stable under load (own port 4177, `reuseExistingServer: false`, one worker, 60 s test and 15 s expect/action timeouts, no retries). See "The flake" below.
+- `playwright.config.ts`: built to be stable under load (a free random port per run, `reuseExistingServer: false`, one worker, 60 s test and 15 s expect/action timeouts, no retries). See "The flake" below.
 
 ## Run
 From `knowledge/`:
@@ -30,7 +30,7 @@ run "qa 04 broken 3.3.8 must fail"           fail . env BROKEN=1 $PW -c qa-engin
 
 ## The flake (2026-12-14) and the fix
 In the full runner 8 of 33 cases failed on the `android` project; alone, 33 of 33 passed. The tests share no state, so the cause was the run, not the suite. Changes (all in `playwright.config.ts` and `server.mjs`):
-1. **Own port 4177** (4173, 4174 and 4175 are the other qa and frontend examples), so no other suite or leftover process can answer on this one.
+1. **A free random port per run** (`QA04_PORT`, set once in the config so the workers inherit it; `PORT` overrides it). It was a fixed 4175, shared with the frontend example. Two runners at once, or a leftover server, then answered for each other, and the `BROKEN=1` server (`autocomplete="off"`, paste blocked) could serve a normal run: that is how AC-A2 failed in Ward's full runner (2026-12-15) while it passed alone.
 2. **`reuseExistingServer: false`:** a leftover server (for example the `BROKEN=1` one) can no longer serve the next run; a busy port fails loudly.
 3. **One worker, `timeout` 60 s, `expect` 15 s, action 15 s, navigation 30 s, no retries.** Chromium plus axe on a loaded machine overran the 5 s `expect` default. Retries stay off because they would hide the next real flake.
 The exact cause of the 2026-12-14 failure was not reproduced (it needs the load of the whole runner), so the evidence is the runner run twice, below.
