@@ -106,15 +106,23 @@ on conflict (id) do nothing;
 
 
 -- 6. Self-check: abort the migration unless the result is exactly the design -------------------------------------
+-- create table if not exists skips a pre-existing table, so every property this design relies on is asserted here,
+-- on the live database (the PGlite harness never runs there). Ward's review F-13:
+-- docs/security/reviews/2026-12-11-supabase-auth-design.md §6.
 do $check$
 declare
-  r text;
-  p text;
+  t   constant regclass := 'public.profiles'::regclass;
+  fn  constant regprocedure := 'public.handle_new_user()'::regprocedure;
+  r   text;
+  p   text;
+  privs text[] := array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
 begin
-  if not (select c.relrowsecurity from pg_catalog.pg_class c where c.oid = 'public.profiles'::regclass) then
+  -- Row Level Security on.
+  if not (select c.relrowsecurity from pg_catalog.pg_class c where c.oid = t) then
     raise exception 'profiles: row level security is not enabled';
   end if;
 
+  -- Exactly one policy: SELECT for authenticated.
   if (select count(*) from pg_catalog.pg_policies where schemaname = 'public' and tablename = 'profiles') <> 1
      or not exists (select 1 from pg_catalog.pg_policies
                     where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles: read own row'
@@ -122,28 +130,80 @@ begin
     raise exception 'profiles: expected exactly one policy, the SELECT "profiles: read own row" for authenticated';
   end if;
 
+  -- Exactly two columns: id uuid, role text not null default 'user'.
   if (select array_agg(a.attname::text order by a.attname) from pg_catalog.pg_attribute a
-      where a.attrelid = 'public.profiles'::regclass and a.attnum > 0 and not a.attisdropped) <> array['id', 'role'] then
+      where a.attrelid = t and a.attnum > 0 and not a.attisdropped) <> array['id', 'role'] then
     raise exception 'profiles: unexpected columns (a pre-existing table?); expected exactly id, role';
   end if;
-
-  if not exists (select 1 from pg_catalog.pg_constraint
-                 where conrelid = 'public.profiles'::regclass and contype = 'c'
-                   and pg_catalog.pg_get_constraintdef(oid) like '%''user''%''super_admin''%') then
-    raise exception 'profiles: the role check constraint (user, super_admin) is missing';
+  if (select pg_catalog.format_type(a.atttypid, a.atttypmod) from pg_catalog.pg_attribute a
+      where a.attrelid = t and a.attname = 'id') <> 'uuid' then
+    raise exception 'profiles: id must be uuid';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_attribute a
+                 where a.attrelid = t and a.attname = 'role' and a.attnotnull
+                   and pg_catalog.format_type(a.atttypid, a.atttypmod) = 'text') then
+    raise exception 'profiles: role must be text not null';
+  end if;
+  if (select pg_catalog.pg_get_expr(d.adbin, d.adrelid) from pg_catalog.pg_attrdef d
+      join pg_catalog.pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+      where d.adrelid = t and a.attname = 'role') is distinct from '''user''::text' then
+    raise exception 'profiles: the role default must be exactly ''user''';
   end if;
 
+  -- Exactly one check constraint, allowing only user and super_admin (exact text, not a LIKE).
+  if (select array_agg(pg_catalog.pg_get_constraintdef(c.oid)) from pg_catalog.pg_constraint c
+      where c.conrelid = t and c.contype = 'c')
+     is distinct from array['CHECK ((role = ANY (ARRAY[''user''::text, ''super_admin''::text])))'] then
+    raise exception 'profiles: the role check must be exactly role in (user, super_admin)';
+  end if;
+
+  -- id is the primary key, and a foreign key to auth.users(id) with on delete cascade.
+  if not exists (select 1 from pg_catalog.pg_constraint c
+                 where c.conrelid = t and c.contype = 'p'
+                   and c.conkey = array[(select attnum from pg_catalog.pg_attribute where attrelid = t and attname = 'id')]) then
+    raise exception 'profiles: id must be the primary key';
+  end if;
+  if not exists (select 1 from pg_catalog.pg_constraint c
+                 where c.conrelid = t and c.contype = 'f'
+                   and c.confrelid = 'auth.users'::regclass and c.confdeltype = 'c'
+                   and c.conkey = array[(select attnum from pg_catalog.pg_attribute where attrelid = t and attname = 'id')]
+                   and c.confkey = array[(select attnum from pg_catalog.pg_attribute
+                                          where attrelid = 'auth.users'::regclass and attname = 'id')]) then
+    raise exception 'profiles: id must reference auth.users(id) on delete cascade';
+  end if;
+
+  -- The trigger function: security definer, search_path pinned empty, owned by the table owner (otherwise its insert
+  -- is subject to RLS, there is no insert policy, and every sign-up fails).
+  if not exists (select 1 from pg_catalog.pg_proc f
+                 where f.oid = fn and f.prosecdef and f.proconfig = array['search_path=""']
+                   and f.proowner = (select relowner from pg_catalog.pg_class where oid = t)) then
+    raise exception 'profiles: handle_new_user must be security definer, search_path empty, owned by the table owner';
+  end if;
+
+  -- The trigger: on auth.users, AFTER INSERT FOR EACH ROW, enabled, calling public.handle_new_user().
+  -- tgtype bits: 1 = ROW, 2 = BEFORE, 4 = INSERT.
+  if not exists (select 1 from pg_catalog.pg_trigger g
+                 where g.tgrelid = 'auth.users'::regclass and g.tgname = 'on_auth_user_created'
+                   and g.tgfoid = fn and not g.tgisinternal and g.tgenabled <> 'D'
+                   and (g.tgtype & 1) = 1 and (g.tgtype & 2) = 0 and (g.tgtype & 4) = 4) then
+    raise exception 'profiles: trigger on_auth_user_created (after insert for each row on auth.users) is missing or wrong';
+  end if;
+
+  -- Grants: no write-type privilege and no execute for client roles; anon cannot even select.
+  if current_setting('server_version_num')::int >= 170000 then
+    privs := pg_catalog.array_append(privs, 'MAINTAIN');  -- MAINTAIN exists from PostgreSQL 17
+  end if;
   foreach r in array array['anon', 'authenticated'] loop
-    foreach p in array array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] loop
-      if pg_catalog.has_table_privilege(r, 'public.profiles', p) then
+    foreach p in array privs loop
+      if pg_catalog.has_table_privilege(r, t, p) then
         raise exception 'profiles: % must not have %', r, p;
       end if;
     end loop;
-    if pg_catalog.has_function_privilege(r, 'public.handle_new_user()', 'EXECUTE') then
+    if pg_catalog.has_function_privilege(r, fn, 'EXECUTE') then
       raise exception 'profiles: % must not be able to execute public.handle_new_user()', r;
     end if;
   end loop;
-  if pg_catalog.has_table_privilege('anon', 'public.profiles', 'SELECT') then
+  if pg_catalog.has_table_privilege('anon', t, 'SELECT') then
     raise exception 'profiles: anon must not have SELECT';
   end if;
 end
