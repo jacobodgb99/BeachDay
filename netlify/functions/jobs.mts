@@ -6,7 +6,7 @@
 // The enqueue writes a MACed JobIdentity (JOB_HMAC_KEY) and invokes the background run with only the job id and the
 // MAC header. This Function holds no GitHub token: agent-run reads main's HEAD with the read-only token itself.
 import type { Config, Context } from "@netlify/functions";
-import type { JobCreated, JobStatus } from "../../src/types/console.ts";
+import type { JobCreated, JobsResponse, JobStatus } from "../../src/types/console.ts";
 import { loadAgent } from "./_lib/agents.ts";
 import { createGuard } from "./_lib/auth.ts";
 import { casUpdate, readWithEtag, store } from "./_lib/blobs.ts";
@@ -48,7 +48,8 @@ export default async (req: Request, context: Context): Promise<Response> => {
       const j = (await store("jobs").get(jobKey(e.id), { type: "json", consistency: "strong" })) as JobRecord | null;
       if (j && j.userId === caller.userId) list.push(jobStatus(j));
     }
-    return json(200, list);
+    const out: JobsResponse = list;
+    return json(200, out);
   }
   if (!(await hit("job-create", caller.userId, LIMITS.jobCreatePerMin))) return apiError("rate_limited");
 

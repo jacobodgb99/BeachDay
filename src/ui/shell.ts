@@ -10,7 +10,7 @@
 //   NavId = "how-it-works" | "resources" | "guide" | "agents"   marks aria-current on the header and footer links.
 import { initPwa, applyUpdate, onUpdateAvailable } from "../pwa/register.ts";
 import { initAppearance, isSunlight, setSunlight } from "./appearance.ts";
-import { t } from "./copy.ts";
+import { t, ta } from "./copy.ts";
 import { h, icon } from "./dom.ts";
 import { externalLink, internalLink } from "./links.ts";
 import "./tokens.css";
@@ -70,7 +70,7 @@ function buildHeader(opts: ShellOptions): HTMLElement {
   if (showNav) inner.append(h("nav", { class: "site-nav", "aria-label": t("nav.site.a11y") }, linkList(opts.current)));
   inner.append(h("span", { class: "site-header__spacer" }));
   if (opts.account !== false) {
-    const button = h("button", { class: "btn btn--quiet btn--icon", type: "button", "aria-label": t("auth.account.button") }, icon("user"));
+    const button = h("button", { class: "btn btn--quiet btn--icon", type: "button", "aria-label": ta("auth.account.button") }, icon("user"));
     button.addEventListener("click", () => {
       if (opts.onAccount) opts.onAccount(button);
       else void import("./auth/account-sheet.ts").then((m) => m.openAccountSheet(button));

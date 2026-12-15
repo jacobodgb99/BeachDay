@@ -8,6 +8,7 @@
 // Why Blobs and not an env var: on Netlify a changed env var reaches Functions only after a new deploy, which itself
 // costs 15 credits; a Blobs value takes effect at once, so the lead can always unblock Approve by refreshing it.
 // Not seen by the ledger: deploys from plain git pushes and other compute. That is why the baseline expires.
+import type { BudgetState, BudgetStatus } from "../../../src/types/console.ts";
 import { casUpdate, store } from "./blobs.ts";
 import { deps } from "./deps.ts";
 
@@ -30,21 +31,6 @@ export interface Baseline {
 interface Ledger {
   commits: number[];          // epoch ms
   jobs: number[];
-}
-
-export type BudgetState = "ok" | "confirm" | "refuse" | "unknown";
-
-/** GET/POST /api/budget body. (Proposed for src/types/console.ts as `BudgetStatus`; Needs → Ellis.) */
-export interface BudgetStatus {
-  readonly monthlyCredits: number;
-  readonly baseline: { readonly creditsUsed: number; readonly setAt: string } | null;
-  readonly baselineExpiresAt: string | null;
-  readonly commitsSince: number;
-  readonly jobsSince: number;
-  readonly estimateLeft: number | null;
-  readonly state: BudgetState;
-  readonly minCredits: number;
-  readonly confirmBelow: number;
 }
 
 export async function budgetStatus(): Promise<BudgetStatus> {

@@ -1,0 +1,30 @@
+/* Info pages (how it works, resources, guide). Tokens only. */
+.page-back { margin: 0 0 var(--space-3); }
+.page-back a, .page-end a { display: inline-flex; align-items: center; min-block-size: var(--target-min); }
+.page-end { margin-block-start: var(--space-8); gap: var(--space-6); }
+.toc { margin-block: var(--space-6); }
+.toc__list { margin: 0; padding-inline-start: var(--space-6); }
+.toc__list a { display: inline-flex; align-items: center; min-block-size: var(--target-min); }
+.prose section + section { margin-block-start: var(--space-2); }
+.prose section > h2 { scroll-margin-block-start: var(--space-4); }
+.prose .link-list { margin-block-end: var(--space-4); }
+.prose .banner { margin-block: var(--space-3); }
+.prose .banner__text a, .prose .banner__text code { overflow-wrap: anywhere; }
+
+/* guide */
+.code-block { margin-block: var(--space-4); }
+.code-block__label { margin-block-end: var(--space-1); font-weight: var(--weight-semibold); }
+.code-block pre { margin-block-end: var(--space-2); white-space: pre; }
+.env-dl { display: none; margin: 0 0 var(--space-4); }
+.env-dl dt { margin-block-start: var(--space-3); font-weight: var(--weight-semibold); }
+.env-dl dd { margin: 0; color: var(--color-text-secondary); }
+@media (max-width: 30rem) {
+  .env-table { display: none; }
+  .env-dl { display: block; }
+}
+.prose code { overflow-wrap: anywhere; }
+
+@media print {
+  .site-header, .skip-link, .copy-btn, .toc, .page-end, .page-back, .site-footer .btn { display: none !important; }
+  .prose a[href^="http"]::after { content: " (" attr(href) ")"; overflow-wrap: anywhere; }
+}

@@ -57,7 +57,7 @@ function bars(hours: readonly HourScore[], dayScore: DayScore, labelId: string):
       svgEl("g", { class: scoreClass(hs.score), "aria-hidden": "true" },
         svgEl("rect", { class: "hc__bar", x: x + 3, y: top, width: Math.max(2, slot - 6), height: Math.max(0, BASE - top), rx: 3 }),
         svgEl("text", { class: "hc__value", x: x + slot / 2, y: top - 5, "text-anchor": "middle" }, String(hs.score)),
-        svgEl("text", { class: "hc__hour", x: x + slot / 2, y: 170, "text-anchor": "middle" }, hourLabel(hs.time)),
+        i % 2 === 0 ? svgEl("text", { class: "hc__hour", x: x + slot / 2, y: 170, "text-anchor": "middle" }, hourLabel(hs.time)) : null,
       ),
     );
   });

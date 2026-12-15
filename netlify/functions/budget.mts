@@ -2,6 +2,7 @@
 // POST /api/budget {creditsUsed} → 200 BudgetStatus: the lead records "credits used" from Netlify's usage page.
 // Design and formula: _lib/credits.ts. Standard guard, super_admin, Blobs counter 30/min (no platform rule left).
 import type { Config } from "@netlify/functions";
+import type { BudgetUpdate } from "../../src/types/console.ts";
 import { createGuard } from "./_lib/auth.ts";
 import { audit } from "./_lib/blobs.ts";
 import { budgetStatus, MONTHLY_CREDITS, setBaseline } from "./_lib/credits.ts";
@@ -17,7 +18,7 @@ export default async (req: Request): Promise<Response> => {
 
   if (req.method === "POST") {
     const body = await readJsonObject(req, 1024);
-    const used = body?.creditsUsed;
+    const used: BudgetUpdate["creditsUsed"] | undefined = typeof body?.creditsUsed === "number" ? body.creditsUsed : undefined;
     if (typeof used !== "number" || !Number.isInteger(used) || used < 0 || used > MONTHLY_CREDITS) return apiError("invalid_request");
     await setBaseline(used, caller.userId);
     await audit({ action: "credit_baseline", user: caller.userId, session: caller.sessionId, creditsUsed: used });
