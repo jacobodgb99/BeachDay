@@ -10,7 +10,7 @@ beforeAll(startBlobs);
 afterAll(stopBlobs);
 afterEach(async () => { await r?.close(); });
 
-const send = async (b: unknown, token?: string) => chat(request("/api/chat", { method: "POST", token: token ?? (await leadToken(r)), body: b }), ctx());
+const send = async (b: unknown, token?: string) => chat(request("/api/chat", { method: "POST", token: token ?? (await leadToken(r)), body: b }));
 const AGENT = "ux-designer-apple-hig";
 
 describe("POST /api/chat", () => {

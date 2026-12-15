@@ -16,7 +16,7 @@ afterAll(stopBlobs);
 afterEach(async () => { await r?.close(); });
 
 async function setCreditsUsed(n: number) {
-  const res = await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: n } }), ctx());
+  const res = await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: n } }));
   return body(res);
 }
 const getProposal = async (id: string) => body(await proposals(request(`/api/proposals/${id}`, { token: await leadToken(r) }), ctx({ id })));
@@ -36,7 +36,7 @@ async function ready() {
 describe("POST /api/proposals/{id}/approve", () => {
   it("#8: unknown credit estimate (no baseline) → 409 credit_budget_low, proposal stays pending, no GitHub call", async () => {
     const { id, hash, ghBefore } = await ready();
-    expect((await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()))).state).toBe("unknown");
+    expect((await body(await budget(request("/api/budget", { token: await leadToken(r) })))).state).toBe("unknown");
     const res = await approve(id, hash);
     expect(res.status).toBe(409);
     expect(await body(res)).toEqual({ error: "credit_budget_low" });
@@ -83,7 +83,7 @@ describe("POST /api/proposals/{id}/approve", () => {
     await setCreditsUsed(45);
     r.clock.ms += 1000;
     expect((await approve(id, hash)).status).toBe(200);
-    const after = await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()));
+    const after = await body(await budget(request("/api/budget", { token: await leadToken(r) })));
     expect(after).toMatchObject({ commitsSince: 1, estimateLeft: 300 - 45 - 15 });
   });
 

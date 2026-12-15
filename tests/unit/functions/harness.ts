@@ -147,7 +147,7 @@ export function fakeGitHub(initial: Record<string, string>) {
     }
     if (key === "GET /commits") {
       const out = []; let c: string | undefined = state.main;
-      while (c && out.length < 30) { const x = commits.get(c)!; out.push({ sha: c, commit: { message: x.message } }); c = x.parents[0]; }
+      while (c && out.length < 30) { const x: { tree: string; parents: string[]; message: string } = commits.get(c)!; out.push({ sha: c, commit: { message: x.message } }); c = x.parents[0]; }
       return json(200, out);
     }
     if (key === "POST /git/trees") {
@@ -184,7 +184,7 @@ export function fakeGitHub(initial: Record<string, string>) {
   const consoleCommits = () => {
     const out: [string, { tree: string; parents: string[]; message: string }][] = [];
     for (let c: string | undefined = state.main; c; c = commits.get(c)?.parents[0]) {
-      const x = commits.get(c)!;
+      const x: { tree: string; parents: string[]; message: string } = commits.get(c)!;
       if (x.message.includes("Approved-via: Beach Day Agent Console")) out.unshift([c, x]);
     }
     return out;

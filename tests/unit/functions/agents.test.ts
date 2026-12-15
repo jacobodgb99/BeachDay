@@ -14,7 +14,7 @@ afterEach(async () => { await r?.close(); });
 describe("GET /api/agents", () => {
   it("lists every agent of the commit with persona, model ID, skills and knowledge files; no system prompt", async () => {
     r = await rig();
-    const res = await agents(request("/api/agents", { token: await leadToken(r) }), ctx());
+    const res = await agents(request("/api/agents", { token: await leadToken(r) }));
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const list = await body(res);
