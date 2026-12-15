@@ -89,7 +89,7 @@ describe.each(ROUTES)("$name", (route) => {
 
   it("a credential in the URL → 400 credentials_in_url", async () => {
     r = await rig();
-    await expectRefusal(await call(route, { token: await leadToken(r) }, `${route.path}?access_token=abc`), 400, "credentials_in_url");
+    await expectRefusal(await call(route, { token: await leadToken(r) }, `${route.path}${route.path.includes("?") ? "&" : "?"}access_token=abc`), 400, "credentials_in_url");
   });
 
   if (route.method === "POST") {

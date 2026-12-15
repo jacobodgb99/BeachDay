@@ -180,8 +180,15 @@ export function fakeGitHub(initial: Record<string, string>) {
     const t = { ...files(), ...changes }; const ts = sha1(JSON.stringify(t) + Math.random()); trees.set(ts, t);
     const cs = sha1(ts); commits.set(cs, { tree: ts, parents: [state.main], message: "human" }); state.main = cs; return cs;
   };
-  /** Commits made by the console (message carries "Approved-via"). */
-  const consoleCommits = () => [...commits.entries()].filter(([, c]) => c.message.includes("Approved-via: Beach Day Agent Console"));
+  /** Console commits (message carries "Approved-via") reachable from main: what actually landed. */
+  const consoleCommits = () => {
+    const out: [string, { tree: string; parents: string[]; message: string }][] = [];
+    for (let c: string | undefined = state.main; c; c = commits.get(c)?.parents[0]) {
+      const x = commits.get(c)!;
+      if (x.message.includes("Approved-via: Beach Day Agent Console")) out.unshift([c, x]);
+    }
+    return out;
+  };
   return { fetchFn, state, files, commits, push, c0, consoleCommits };
 }
 export type FakeGitHub = ReturnType<typeof fakeGitHub>;

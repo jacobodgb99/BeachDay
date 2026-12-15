@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["e2e/**/*.ts", "unit/**/*.ts", "../src/types/**/*.ts"]
+  "include": ["e2e/**/*.ts", "unit/e2e-helpers/**/*.ts", "../src/types/**/*.ts"]
 }

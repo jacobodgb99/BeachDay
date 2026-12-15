@@ -20,6 +20,7 @@ const distArg = args.includes("--dist") ? resolve(args[args.indexOf("--dist") + 
 const step = (msg) => console.log(msg);
 
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
+const INFO = ["/how-it-works/", "/resources/", "/guide/"];
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
 
@@ -59,7 +60,8 @@ async function startServer(outDir, withMiddleware) {
         if (path === "/api/ping") {
           hits.set(path, count(path) + 1);
           res.setHeader("content-type", "application/json").setHeader("cache-control", "no-store").end(JSON.stringify({ n: count(path) }));
-        } else if (path === "/guide/") page("guide page");
+        } else if (INFO.includes(path)) page(`${path} page`);
+        else if (path === "/other/") page("other page");
         else if (path === "/console/") page("console page");
         else if (path.startsWith("/auth/")) page("auth page");
         else next();
@@ -108,9 +110,15 @@ try {
     for (const p of ["/", "/offline.html", "/offline.css", "/offline.js"]) assert.ok(caches1[shell].includes(p), `precached ${p}`);
     step(`S1. real dist: worker installed, controls the page, precache ${shell} holds ${caches1[shell].length} files`);
     await ctx.setOffline(true);
-    await page.goto(`${server.url}/guide/`);
-    assert.match(await page.locator("h1").textContent(), /offline/i);
-    step("S2. real dist: offline navigation to /guide/ shows offline.html");
+    for (const p of ["/how-it-works/", "/resources/", "/guide/"]) assert.ok(caches1[shell].includes(p), `info page ${p} precached (needs the page in dist)`);
+    const t = await ctx.newPage();
+    await t.goto(`${server.url}/guide/`);
+    assert.ok((await t.locator("h1").count()) > 0 && !/offline/i.test(await t.locator("h1").first().textContent()), "offline /guide/ opens the precached page");
+    await t.close();
+    const t2 = await ctx.newPage();
+    await t2.goto(`${server.url}/not-a-page/`);
+    assert.equal(await t2.locator("h1").textContent(), "You're offline");
+    step("S2. real dist: offline, /guide/ opens from the precache and an unknown page shows offline.html");
     await ctx.close();
   } else {
     // ---------- harness mode ----------
@@ -144,7 +152,7 @@ try {
     assert.deepEqual(Object.keys(c1).sort(), ["beachday-forecast-v1", "beachday-shell-aaaaaaaaaaaa"].filter((k) => k in c1).sort(), "only our two caches");
     const shell = c1["beachday-shell-aaaaaaaaaaaa"];
     assert.ok(shell, "shell cache is named from the build id (COMMIT_REF)");
-    for (const p of ["/", "/offline.html", "/offline.css", "/offline.js", "/manifest.webmanifest", "/icons/icon-192.png"]) assert.ok(shell.includes(p), `precached ${p}`);
+    for (const p of ["/", "/offline.html", "/offline.css", "/offline.js", "/manifest.webmanifest", "/icons/icon-192.png", ...INFO]) assert.ok(shell.includes(p), `precached ${p}`);
     assert.ok(shell.some((p) => p.startsWith("/assets/") && p.endsWith(".js")), "the hashed JS that / references is precached");
     assert.equal(await page.evaluate(() => window.__marker), 1, "first install did not reload the page");
     step(`1. SW installed, controls the page without a reload; shell cache beachday-shell-aaaaaaaaaaaa holds ${shell.length} files`);
@@ -233,28 +241,35 @@ try {
     };
     await shellAt("/", "/ offline opens the shell");
     await shellAt("/?source=pwa", "/?source=pwa finds the shell (ignoreSearch)");
-    for (const path of ["/guide/", "/console/"]) {
+    const guideHitsBefore = count("/guide/");
+    for (const path of INFO) {
       const t = await visit(path);
-      assert.match(await t.locator("h1").textContent(), /offline/i, `${path} offline shows offline.html`);
-      assert.ok(await t.locator("a[href='/']").isVisible(), "offline page links to the last saved forecast");
-      assert.ok(await t.locator("#retry").isVisible(), "Try again button is shown by offline.js");
+      assert.equal(await t.title(), `${path} page`, `${path} (info page) is precached and opens offline`);
+      await t.close();
+    }
+    assert.equal(count("/guide/"), guideHitsBefore, "...without touching the server");
+    for (const path of ["/other/", "/console/"]) {
+      const t = await visit(path);
+      assert.equal(await t.locator("h1").textContent(), "You're offline", `${path} offline shows offline.html`);
+      assert.equal(await t.locator("#retry").textContent(), "Try again");
+      assert.ok(await t.locator("#retry").isVisible());
       assert.equal(await t.evaluate(() => getComputedStyle(document.body).display), "grid", "offline.css applied");
       await t.close();
     }
     assert.match(await shellAt("/auth/callback?code=abc123", "/auth/* offline gets the exact / shell"), /code=abc123/, "the page keeps its ?code=");
     await assert.rejects(page.evaluate(() => fetch("/api/ping").then((r) => r.text())), /Failed to fetch/);
     const c5 = flat(await cacheMap(page));
-    assert.ok(!c5.some((u) => /code=|auth|console|guide/.test(u)), "no navigation URL was stored");
+    assert.ok(!c5.some((u) => /code=|auth|console|other/.test(u)), "no auth, console or unlisted navigation URL was stored");
     await ctx.setOffline(false);
-    step("5. Offline: / and /?source=pwa open the shell; /guide/ and /console/ show offline.html (styled, Try again shown); /auth/callback?code=… opens the shell and keeps the code; /api/* fails; no navigation URL stored");
+    step("5. Offline: / and /?source=pwa open the shell; the three info pages open from the precache; /other/ and /console/ show offline.html (styled, Try again); /auth/callback?code=… opens the shell and keeps the code; /api/* fails; no navigation URL stored");
 
     // 6. online navigations are network first (not served from the cache)
     const g = await ctx.newPage();
-    await g.goto(`${server.url}/guide/`);
-    assert.equal(await g.title(), "guide page");
-    assert.ok(count("/guide/") >= 1);
+    await g.goto(`${server.url}/other/`);
+    assert.equal(await g.title(), "other page");
+    assert.equal(count("/other/"), 1);
     await g.close();
-    step("6. Online /guide/ comes from the network");
+    step("6. Online, a page that is not precached comes from the network (network first)");
 
     // 7. update flow: waits, held on request, no silent skipWaiting, applied on user action
     await page.goto(`${server.url}/`);

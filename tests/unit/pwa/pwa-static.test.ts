@@ -111,6 +111,32 @@ describe("public/sw.js static rules", () => {
   });
   it("writes to Cache Storage from exactly the install, forecast and hashed-asset paths", () => {
     const puts = sw.split("\n").filter((l) => /cache\.put\(/.test(l) && !l.trim().startsWith("//"));
-    expect(puts).toHaveLength(4); // precache "/", precache optional files, hashedAsset, forecast network (runtime behaviour: sw-proof)
+    expect(puts).toHaveLength(6); // install: "/", info-page assets, info page, optional files; runtime: hashedAsset, forecast network (sw-proof shows it)
+  });
+});
+
+describe("public/offline.html", () => {
+  const html = read("public/offline.html").toString("utf8");
+  const copy = JSON.parse(read("src/copy/en.json").toString("utf8")) as Record<string, { text: string }>;
+  const text = (k: string) => (copy[k]?.text ?? "").replace(/'/g, "&#39;");
+  const plain = html.replaceAll("&#39;", "'");
+  it("uses Wren's copy (offline.title, offline.body, action.tryAgain, app.name) from src/copy/en.json", () => {
+    for (const k of ["offline.title", "offline.body", "action.tryAgain", "app.name"]) {
+      expect(copy[k]?.text, `${k} exists in en.json`).toBeTruthy();
+      expect(plain, k).toContain(copy[k]?.text ?? "");
+    }
+    expect(text("offline.title")).not.toBe("");
+  });
+  it("has no inline script or style (CSP script-src 'self', style-src 'self') and never says safe to swim", () => {
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/i);
+    expect(html).not.toMatch(/<style|\sstyle\s*=|\sonclick\s*=/i);
+    expect(html).not.toMatch(/\bsafe\b/i);
+  });
+  it("matches the install colours in docs/design/visual/README.md", () => {
+    const m = JSON.parse(read("public/manifest.webmanifest").toString("utf8"));
+    expect(m.theme_color).toBe("#f4f7fa");
+    expect(m.background_color).toBe("#f4f7fa");
+    const css = read("public/offline.css").toString("utf8");
+    for (const c of ["#f4f7fa", "#0b1620", "#46535f", "#0a5fb4", "#6b7885", "#0b0d10", "#7cc0ff"]) expect(css).toContain(c);
   });
 });

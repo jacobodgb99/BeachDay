@@ -21,6 +21,29 @@
 
 Playwright notes: run with `--trace off` by default (turn on traces only to debug; traces hold request and response bodies, so never record one against a session with a real token). Use `page.route('https://api.open-meteo.com/**', …)` to serve fixtures, making e2e deterministic. Emulate offline with `context.setOffline(true)`. Never call the real Claude, GitHub **or Supabase** APIs from CI; only the deployed app does that with real secrets. Mocking pattern, seeded sessions, PKCE proof and the server-side matrix shape: `knowledge/qa-engineer/docs/playwright-mocking-supabase-auth.md`, runnable in `knowledge/qa-engineer/examples/04-e2e-auth-mocked-supabase`.
 
+#### Running the suites (npm-free: only `npx`, no script in `package.json` needed)
+
+Written 2026-12-15 (build wave 1). Run from the repo root. Nothing here needs a secret, a network or a global install.
+
+| What | Command | Notes |
+|---|---|---|
+| Unit, Function, auth, security, database, contract (Vitest, Node, no jsdom) | `npx vitest run` | One folder: `npx vitest run tests/unit/score`. Config: `vitest.config.ts` (includes `tests/{unit,functions,auth,security,db,contract}/**/*.test.*`; e2e specs are `*.spec.ts` and are never picked up) |
+| End to end and axe (Playwright, Chromium) | `npx playwright test --trace off` | Builds first: `BEACHDAY_LOCAL_BUILD=1 npm run build`, then serves a **private copy** of `dist/` with `vite preview` on a free random port (`reuseExistingServer` is false). Config: `playwright.config.ts` |
+| One project | `npx playwright test --project=phone --trace off` | Projects: `desktop` (1280 wide), `phone` (iPhone-like: 390 x 844, 3x, touch, on Chromium), `pixel` (Pixel 7 preset). `phone` runs every spec; `pixel` runs forecast, info pages, layout and offline; `desktop` skips the layout spec |
+| One file or test | `npx playwright test tests/e2e/console.spec.ts -g "reauth" --project=desktop --trace off` | |
+| Re-run without rebuilding | `BD_E2E_SKIP_BUILD=1 npx playwright test --trace off` | Reuses the snapshot of the last e2e build (`node_modules/.cache/beachday-e2e/dist`); fails loudly if there is none |
+| Typecheck the tests | `npx tsc --noEmit -p tests/tsconfig.json` | Covers `tests/e2e/**` and `tests/unit/e2e-helpers/**` (module owners typecheck their own tests) |
+| Stricter axe | `BD_AXE_STRICT=1 npx playwright test tests/e2e/a11y.spec.ts --trace off` | Default gate is zero **serious or critical**; moderate and minor are listed as `axe-minor` annotations. Strict fails on any |
+
+How the harness keeps the run honest (`tests/e2e/helpers/`, proved by `harness.spec.ts` and `tests/unit/e2e-helpers`):
+- **The build is a local build with a fake public pair** (`helpers/env.ts`: `https://abcdefghijklmnop.supabase.co`, `sb_publishable_E2E_FAKE_…`), which overrides anything in the caller's shell. The sandbox sets `ANTHROPIC_BASE_URL`, which a non-local build refuses by design (D-006). Never deploy that `dist/`.
+- **A private snapshot of `dist/`** is served, not `dist/`: every `npm run build` in the checkout rewrites `dist/` (on 2026-12-15 another expert's build swapped the CSP origin in the middle of a run and a passing test failed). The snapshot step checks the fake origin is in `_headers` and fails if another build overwrote it.
+- **Netlify behaviour that `vite preview` lacks is emulated from the repo's own files** (`helpers/netlify-emulation.ts`): the `[[redirects]]` 200 rewrites of `netlify.toml` (so `/auth/callback` and `/auth/confirm` serve `auth/index.html`) and the snapshot's `_headers`, so the **Content-Security-Policy is enforced**: an inline script, an inline `style=` or a request to a host outside `connect-src` fails the test (`emulation.cspViolations` must be empty at the end of every test).
+- **Every outside service is a route mock**: Open-Meteo (`helpers/open-meteo.ts`: Isobel's `tests/fixtures/`, recognised by content, or a synthetic day; scenarios `normal`, `stormy`, `marineNull`; failures 503 and 429), Supabase (`helpers/supabase.ts`: password, refresh, pkce, signup, recover, verify, user, logout, authorize, `profiles`, and a JWKS whose ES256 key really signs the seeded tokens), and the console `/api/*` (`helpers/console-api.ts`: agents, SSE chat, jobs, proposals, Approve with a per-call answer list such as `["reauth_required", "ok"]`, every code in `API_ERROR_STATUS`). The mocked guard answers `401 no_token` without a bearer JWT and `403 job_mac_not_accepted` for `x-job-mac`, so a UI that forgets the header or sends a cookie fails.
+- **A catch-all aborts and records any other off-origin request** (`blocked` must be empty at the end), and the CSP stops the browser from reaching Claude or GitHub at all. A test that provokes either on purpose clears the list, so the guard itself is tested.
+- **Clock and zone** are pinned (09:00 in Miami on the first day of the data, `America/New_York`). Sessions are **seeded** into `localStorage` with a fake token, once per tab, never saved from a real sign-in.
+- **A spec for a page that is still the wave-0 stub is `test.fixme`**, decided by the `<!-- stub: owner replaces -->` comment in the entry HTML (`helpers/ui-state.ts`). It switches on by itself when the owner replaces the file; nothing is edited and nothing is forgotten. The finders for the real screens are in `helpers/ui.ts` and `helpers/console-ui.ts` and are **provisional** until the wave-3 browser pass.
+
 ### 1.1 Scoring test cases (must exist)
 
 - A perfect day (78–86 °F, 10 % rain, 5 mph, 1 ft waves, 82 °F water) → **Great** (≥ 80).

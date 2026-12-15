@@ -132,11 +132,12 @@ async function precache() {
       const res = await fetch(new Request(p, { cache: "reload" }));
       if (!res.ok || res.redirected) return;
       const pageAssets = assetsIn(await res.clone().text()).filter((a) => !assets.has(a));
-      await Promise.all(pageAssets.map(async (a) => {
+      const got = await Promise.all(pageAssets.map(async (a) => {
         const r = await fetch(new Request(a, { cache: "reload" }));
         if (r.ok) await cache.put(a, r);
+        return r.ok;
       }));
-      await cache.put(p, res); // the page is stored last, only once its assets are in
+      if (got.every(Boolean)) await cache.put(p, res); // stored last, and only if every asset it needs is in
     }),
   );
 

@@ -1,0 +1,208 @@
+// Approve end to end against an in-memory GitHub Git Data API (doc 04 §4, console rules §1, doc 05 AUTH-APR).
+// Proposal made by a real job run (agent-run + scripted Claude), then POST /api/proposals/{id}/approve:
+// one atomic fast-forward commit on main, staleness → proposal_stale, double approve commits once,
+// refusals at #8–#11 write nothing and leave the proposal pending, no GitHub call before the claim.
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import budget from "../../../netlify/functions/budget.mts";
+import proposals from "../../../netlify/functions/proposals.mts";
+import { store } from "../../../netlify/functions/_lib/blobs.ts";
+import { diffHash } from "../../../netlify/functions/_lib/proposals.ts";
+import { body, ctx, leadToken, request, rig, startBlobs, stopBlobs, type Rig } from "./harness.ts";
+import { NEW_SAFETY, runJobToProposal, SCRIPT } from "./flow.ts";
+
+let r: Rig;
+beforeAll(startBlobs);
+afterAll(stopBlobs);
+afterEach(async () => { await r?.close(); });
+
+async function setCreditsUsed(n: number) {
+  const res = await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: n } }), ctx());
+  return body(res);
+}
+const getProposal = async (id: string) => body(await proposals(request(`/api/proposals/${id}`, { token: await leadToken(r) }), ctx({ id })));
+const approve = async (id: string, hash: string) =>
+  proposals(request(`/api/proposals/${id}/approve`, { method: "POST", token: await leadToken(r), body: { diffHash: hash } }), ctx({ id, action: "approve" }));
+/** GitHub calls made after the job (the job itself only reads). */
+const writesAndApproveReads = (from: number) => r.gh.state.log.slice(from);
+
+async function ready() {
+  r = await rig({ script: SCRIPT() });
+  const { proposalId } = await runJobToProposal(r);
+  const p = await getProposal(proposalId);
+  r.clock.ms += 1000;                                         // the lead reviews after the job
+  return { id: proposalId as string, hash: p.diffHash as string, ghBefore: r.gh.state.log.length };
+}
+
+describe("POST /api/proposals/{id}/approve", () => {
+  it("#8: unknown credit estimate (no baseline) → 409 credit_budget_low, proposal stays pending, no GitHub call", async () => {
+    const { id, hash, ghBefore } = await ready();
+    expect((await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()))).state).toBe("unknown");
+    const res = await approve(id, hash);
+    expect(res.status).toBe(409);
+    expect(await body(res)).toEqual({ error: "credit_budget_low" });
+    expect((await getProposal(id)).status).toBe("pending");
+    expect(writesAndApproveReads(ghBefore)).toEqual([]);
+  });
+
+  it("#8: below 30 credits → refused; a baseline older than 7 days counts as unknown", async () => {
+    const { id, hash } = await ready();
+    expect((await setCreditsUsed(275)).state).toBe("refuse");
+    expect((await approve(id, hash)).status).toBe(409);
+    await setCreditsUsed(10);
+    r.clock.ms += 8 * 86_400_000;
+    expect((await approve(id, hash)).status).toBe(409);
+  });
+
+  it("after the lead sets the baseline: ONE fast-forward commit on main with every file, then committed", async () => {
+    const { id, hash, ghBefore } = await ready();
+    const before = await setCreditsUsed(45);
+    expect(before).toMatchObject({ state: "ok", estimateLeft: 300 - 45, jobsSince: 0 });   // the job ran before the baseline: already in it
+    const res = await approve(id, hash);
+    expect(res.status).toBe(200);
+    const result = await body(res);
+    expect(result).toEqual({ status: "committed", commitSha: r.gh.state.main, commitUrl: `https://github.com/o/r/commit/${r.gh.state.main}` });
+    expect(r.gh.consoleCommits()).toHaveLength(1);
+    const [, commit] = r.gh.consoleCommits()[0]!;
+    expect(commit.parents).toEqual([r.gh.c0]);
+    expect(commit.message).toMatch(/^agent\(frontend-engineer\): Clearer safety line\n\nProposal: p_[0-9a-f]{32}\nApproved-via: Beach Day Agent Console$/);
+    expect(commit.message).not.toMatch(/\[skip/);
+    expect(r.gh.files()["src/ui/strings.ts"]).toBe(NEW_SAFETY);
+    expect(r.gh.files()["README.md"]).toBe("# Beach Day\n");
+    expect(writesAndApproveReads(ghBefore)).toEqual([
+      "GET /git/ref/heads/main", "GET /git/commits/" + r.gh.c0, "POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/main",
+    ]);
+    expect(r.gh.state.maxInFlight).toBe(1);                                          // serial
+    expect(r.gh.state.tokens.slice(ghBefore).every((t) => t === "Bearer test-pat")).toBe(true);   // the write token, only here
+    expect(await getProposal(id)).toMatchObject({ status: "committed", commitSha: result.commitSha });
+    expect((await setCreditsUsed(45)).estimateLeft).toBe(300 - 45);                // fresh baseline: nothing since
+    // The ledger counts the commit for a baseline set before it.
+  });
+
+  it("the ledger subtracts 15 per approved commit made after the baseline", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(45);
+    r.clock.ms += 1000;
+    expect((await approve(id, hash)).status).toBe(200);
+    const after = await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()));
+    expect(after).toMatchObject({ commitsSince: 1, estimateLeft: 300 - 45 - 15 });
+  });
+
+  it("double approve: the second gets 409 not_pending and main has exactly one console commit", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    expect((await approve(id, hash)).status).toBe(200);
+    const second = await approve(id, hash);
+    expect(second.status).toBe(409);
+    expect(await body(second)).toEqual({ error: "not_pending" });
+    expect(r.gh.consoleCommits()).toHaveLength(1);
+  });
+
+  // The local BlobsServer doesn't serialise conditional writes (knowledge/netlify-engineer/examples/03), so both claims
+  // may win here; the fast-forward-only ref update plus the staleness re-check still let exactly one commit land.
+  it("two concurrent approves: exactly one commit lands on main (claim + fast-forward + staleness)", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const [a, b] = await Promise.all([approve(id, hash), approve(id, hash)]);
+    expect([a.status, b.status].filter((s) => s === 200)).toHaveLength(1);
+    expect(r.gh.consoleCommits()).toHaveLength(1);
+    expect(r.gh.files()["src/ui/strings.ts"]).toBe(NEW_SAFETY);
+  });
+
+  it("staleness: main changed a proposed path since baseSha → 409 proposal_stale, status stale, main untouched", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const human = r.gh.push({ "src/ui/strings.ts": "human edit\n" });
+    const res = await approve(id, hash);
+    expect(res.status).toBe(409);
+    expect(await body(res)).toEqual({ error: "proposal_stale" });
+    expect(r.gh.state.main).toBe(human);
+    expect(r.gh.consoleCommits()).toHaveLength(0);
+    expect((await getProposal(id)).status).toBe("stale");
+  });
+
+  it("main moved on other paths only → the commit goes on top of the new head", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const human = r.gh.push({ "docs/notes.md": "hi\n" });
+    expect((await approve(id, hash)).status).toBe(200);
+    expect(r.gh.consoleCommits()[0]![1].parents).toEqual([human]);
+    expect(r.gh.files()["docs/notes.md"]).toBe("hi\n");
+  });
+
+  it("#10: a different diffHash → 409 proposal_changed, stays pending, no GitHub call", async () => {
+    const { id, ghBefore } = await ready();
+    await setCreditsUsed(0);
+    for (const h of ["f".repeat(64), "short", ""]) {
+      const res = await approve(id, h);
+      expect(res.status).toBe(409);
+      expect(await body(res)).toEqual({ error: "proposal_changed" });
+    }
+    expect((await getProposal(id)).status).toBe("pending");
+    expect(writesAndApproveReads(ghBefore)).toEqual([]);
+  });
+
+  it("#11: a proposal tampered with in Blobs (denied path, valid hash) → 422 proposal_invalid, stays pending, no GitHub call", async () => {
+    const { id, ghBefore } = await ready();
+    await setCreditsUsed(0);
+    const s = store("proposals");
+    const stored = (await s.get(id, { type: "json" })) as any;
+    for (const path of ["netlify/functions/x.mts", "../etc/passwd", ".github/workflows/a.yml", "package.json", "public/sw.js", "src/auth/client.ts"]) {
+      const tampered = { ...stored, files: [{ path, action: "create", content: "x" }] };
+      await s.setJSON(id, tampered);
+      r.clock.ms += 300_000;                                   // stay under the app limit of 5 approves per 5 min
+      const res = await approve(id, diffHash(tampered));
+      expect(res.status, path).toBe(422);
+      expect(await body(res)).toEqual({ error: "proposal_invalid" });
+    }
+    const secret = { ...stored, files: [{ path: "src/x.ts", action: "create", content: "const k = 'sk-ant-api03-Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1';" }] };
+    await s.setJSON(id, secret);
+    expect((await approve(id, diffHash(secret))).status).toBe(422);
+    expect((await getProposal(id)).status).toBe("pending");
+    expect(writesAndApproveReads(ghBefore)).toEqual([]);
+  });
+
+  it("GitHub fails after the claim → 502 commit_failed, status failed (main re-read first)", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    r.gh.state.failNext.set("POST /git/trees", 500);
+    const res = await approve(id, hash);
+    expect(res.status).toBe(502);
+    expect(await body(res)).toEqual({ error: "commit_failed" });
+    expect((await getProposal(id)).status).toBe("failed");
+    expect(r.gh.state.log).toContain("GET /commits?sha=main&per_page=30");
+  });
+
+  it("the ref update lands but GitHub answers 502 → found on main, reported committed (not failed)", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    r.gh.state.patchLandsThenFails = true;
+    const res = await approve(id, hash);
+    expect(res.status).toBe(200);
+    expect((await body(res)).commitSha).toBe(r.gh.state.main);
+    expect((await getProposal(id)).status).toBe("committed");
+    expect(r.gh.consoleCommits()).toHaveLength(1);
+  });
+
+  it("reject: pending → rejected; then approve → 409 not_pending", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const res = await proposals(request(`/api/proposals/${id}/reject`, { method: "POST", token: await leadToken(r) }), ctx({ id, action: "reject" }));
+    expect(await body(res)).toEqual({ status: "rejected" });
+    expect((await approve(id, hash)).status).toBe(409);
+    expect(r.gh.consoleCommits()).toHaveLength(0);
+  });
+
+  it("approve is POST only; GET on the approve path → 405 before anything else", async () => {
+    const { id } = await ready();
+    const res = await proposals(request(`/api/proposals/${id}/approve`, { token: await leadToken(r) }), ctx({ id, action: "approve" }));
+    expect(res.status).toBe(405);
+  });
+
+  it("GITHUB_TOKEN missing → 500 misconfigured before any claim", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    r.env.GITHUB_TOKEN = undefined;
+    expect((await approve(id, hash)).status).toBe(500);
+    expect((await getProposal(id)).status).toBe("pending");
+  });
+});

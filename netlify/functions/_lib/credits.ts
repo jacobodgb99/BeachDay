@@ -56,8 +56,8 @@ export async function budgetStatus(): Promise<BudgetStatus> {
   const valid = baseline !== null && Number.isFinite(setAtMs) && setAtMs <= now + 60_000 &&
     now - setAtMs <= BASELINE_MAX_AGE_DAYS * 86_400_000 && Number.isInteger(baseline.creditsUsed) &&
     baseline.creditsUsed >= 0 && baseline.creditsUsed <= MONTHLY_CREDITS;
-  const commitsSince = valid ? ledger.commits.filter((t) => t >= setAtMs).length : 0;
-  const jobsSince = valid ? ledger.jobs.filter((t) => t >= setAtMs).length : 0;
+  const commitsSince = valid ? ledger.commits.filter((t) => t > setAtMs).length : 0;
+  const jobsSince = valid ? ledger.jobs.filter((t) => t > setAtMs).length : 0;
   const estimateLeft = valid ? MONTHLY_CREDITS - baseline.creditsUsed - DEPLOY_CREDITS * commitsSince - JOB_CREDITS * jobsSince : null;
   const state: BudgetState = estimateLeft === null ? "unknown" : estimateLeft < MIN_CREDITS ? "refuse" : estimateLeft < CONFIRM_BELOW ? "confirm" : "ok";
   return {

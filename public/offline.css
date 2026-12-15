@@ -1,21 +1,25 @@
 /* Offline fallback page styles (Pip). Self-contained on purpose: the worker precaches offline.html, offline.css and
-   offline.js together, so the page works with no network. System font stack, no web fonts. When Sable's tokens land,
-   keep the colours in step with src/ui/tokens.css by hand (this file cannot import the hashed bundle). */
+   offline.js together, so the page works with no network. System font stack, no web fonts. Colours are copied by hand
+   from src/ui/tokens.css (values in docs/design/visual/README.md, "App icon and install colours"); this file cannot
+   import the hashed bundle. Re-check them after any palette change. */
 :root {
   color-scheme: light dark;
-  --bg: #fff8ec;
-  --fg: #12303f;
-  --muted: #3d5a69;
-  --accent: #005f92;
+  --bg: #f4f7fa;
+  --fg: #0b1620;
+  --muted: #46535f;
+  --accent: #0a5fb4;
   --accent-fg: #ffffff;
   --card: #ffffff;
-  --line: #b9ccd6;
+  --line: #6b7885;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0b2230; --fg: #eaf4f9; --muted: #b5cad6; --accent: #7fd3f0; --accent-fg: #06202e; --card: #11303f; --line: #3b5f72; }
+  :root { --bg: #0b0d10; --fg: #f2f5f8; --muted: #a9b4bf; --accent: #7cc0ff; --accent-fg: #0b1620; --card: #16191d; --line: #8793a0; }
 }
 @media (prefers-contrast: more) {
-  :root { --muted: var(--fg); --line: var(--fg); }
+  :root { --bg: #ffffff; --fg: #000000; --muted: #000000; --line: #000000; --card: #ffffff; --accent: #0a4a96; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root { --bg: #000000; --fg: #ffffff; --muted: #ffffff; --line: #ffffff; --card: #000000; --accent: #9fd1ff; --accent-fg: #000000; }
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -37,6 +41,7 @@ main {
   border-radius: 1.25rem;
   background: var(--card);
 }
+.brand { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
 h1 { margin: 0 0 0.5rem; font-size: clamp(1.4rem, 5vw, 1.75rem); line-height: 1.2; }
 p { margin: 0 0 1rem; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block-start: 1.25rem; }
@@ -58,7 +63,6 @@ p { margin: 0 0 1rem; color: var(--muted); }
 }
 .btn.primary { background: var(--accent); color: var(--accent-fg); }
 .btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
-.btn[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .btn { transition: opacity 0.15s ease; }
   .btn:active { opacity: 0.8; }
