@@ -1,6 +1,6 @@
 # Security review: Supabase Auth design phase (T11)
 
-> Reviewer: security-expert (Ward), who holds the release veto. Written 2026-12-14 for the design phase that opened on 2026-12-11. The design is [D-007](../../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) (**Proposed, not accepted**). Nothing here accepts a decision: only the lead does that.
+> Reviewer: security-expert (Ward), who holds the release veto. Written 2026-12-14 for the design phase that opened on 2026-12-11. The design is [D-007](../../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), **accepted by the lead on 2026-12-14** (it was Proposed when this review was written). Accepting it did not decide the lead's open items (L2 MFA, L3 console origin, L4 sign-up; auth.md §15). Nothing here accepts a decision: only the lead does that. **Re-check: §5 and §6, 2026-12-15.**
 >
 > Reviewed against [plan §3](../../plan/supabase-auth-plan.md), [`threat-model.md`](../threat-model.md) and [`console-rules.md`](../console-rules.md): `.claude/agents/supabase-auth-engineer.md`, the skills `supabase-auth`, `supabase-row-level-security` and `oauth-google-sign-in`, `knowledge/supabase-auth-engineer/**`, [`architecture/auth.md`](../../architecture/auth.md), D-007 and its D-001/D-004 notes, docs 02 §3, 03, 04 and 05, [`design/ux/auth-flows.md`](../../design/ux/auth-flows.md), and the D-007 changes under `knowledge/{mobile-pwa-expert,netlify-engineer,qa-engineer,agent-console-engineer}/`. Kit (T10) was still editing skills, CLAUDE.md and the runner during the review. Those files were reviewed as they stood, and §5 lists what I re-check.
 
@@ -8,7 +8,7 @@
 
 | Gate | Verdict |
 |---|---|
-| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO, once the fix round in §3 is applied** and my re-check in §5 is clean. No blocker. Every finding is a doc or example edit. |
+| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO** (re-check 2026-12-15, §5). F-01..F-12 are closed. No blocker. F-13 (§6) is open against the migration, but it is a build-phase file that nobody applies until it is fixed and re-reviewed (§4.1). |
 | **Build phase** (start writing `supabase/`, `_lib/supabase-auth.ts`, `_lib/auth.ts`, `src/auth/**`) | **Conditional.** See §4.1. |
 | **Commit path** (`CONSOLE_COMMITS_ENABLED="true"` for the first time) | **NO-GO until** the [console rules §11](../console-rules.md) preconditions hold. TH-03 and TH-11 stay **High** until the lead records L2 and L3. See §4.2. |
 
@@ -64,10 +64,10 @@ Format: severity · file:line · risk → fix. No blocker.
 ## 4. Conditions for the next gates
 
 ### 4.1 Before the build phase starts
-1. The lead accepts D-007 (L1).
+1. The lead accepts D-007 (L1). **Met on 2026-12-14.**
 2. §3 is closed, and D1–D9 are reflected in the owning docs.
 3. Build reviews by Ward, each before merge:
-   - the `supabase/` migration (with the PGlite and pgTAP tests);
+   - the `supabase/` migration (with the PGlite and pgTAP tests). First pass done in §6; F-13 must be closed and the live checks in §6 run before it is applied to the real project;
    - `_lib/supabase-auth.ts` (with the canonical env guard, D6's order and the named constants);
    - `_lib/auth.ts`;
    - `_lib/allowlist.ts` (with `auth/**`);
@@ -89,14 +89,64 @@ All of [console rules §11](../console-rules.md):
 4. **L2 (MFA) and L3 (console origin)** are recorded, each as done or as an accepted risk.
 5. A new dated review in this folder gives the build a go.
 
-## 5. Re-check after Kit's T10 (in progress during this review)
-- `web-app-security`, `secrets-management` and `threat-modeling` still describe the scrypt gate, `__Host-session`, `/api/session`, `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET`.
-- I re-run `grep -rn -E "CONSOLE_PASSWORD_HASH|SESSION_SECRET|scrypt|__Host-session|/api/session|password gate"` over `.claude/` and `CLAUDE.md`. Only lines marked superseded may remain.
-- `llm-agent-security` and `security-testing` were already updated when I read them. They need re-checking against D4 and D5.
-- Then I re-run the full runner after Kit's runner rows land.
+## 5. Re-check of the fix round (2026-12-15)
+
+Read at `HEAD` after the fix-round commits (`git log 7efc95a..HEAD`, parts 1–5). Every finding is checked against the file, not the commit message.
+
+| Id | Status | Evidence |
+|---|---|---|
+| F-01 | **Closed** | `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt/guard.ts`: `deny()` emits only `misconfigured` (:114), `no_token` (:126), `invalid_token` (:128 …), `auth_unavailable` (:166), `not_super_admin` (:173). `toResponse` (:181–186) sends `{"error": r.code}`; detail stays in the result for the log. |
+| F-02 | **Closed** | Same file :47–49, :152–154: `session_id` must be a UUID and not the nil UUID at the `standard` level, else `401 invalid_token`. |
+| F-03 | **Closed** | One regex, identical in Juno's guard (:63), Penny's `knowledge/netlify-engineer/examples/02-function-guards/guards.ts` (:45, value test `includes` at :67), doc 05 AUTH-ENV-01 (:91), doc 04 §5.2 step 1, `secrets-management` skill and [console rules §6.1](../console-rules.md). Build-time reference with tests: `knowledge/security-expert/examples/03-path-allowlist-and-secret-scan/scan-dist.ts` `forbiddenEnv()` (names fail even when empty; mutations to `startsWith`, skip-empty and dropping `SERVICE_KEY` each fail a test). |
+| F-04 | **Closed** | Juno's guard :45 `ALLOWED_ALGS = ['ES256']`; :43 says RS256 needs an explicit decision. |
+| F-05 | **Closed** | `.claude/agents/supabase-auth-engineer.md:55` (jose, ES256, `kid`, explicit claims, "`getClaims()` alone is not acceptable"), `:56` ("no wildcard of any kind and no Deploy Preview entry"). |
+| F-06 | **Closed** | `.claude/skills/supabase-auth/SKILL.md:25` adds `is_anonymous` not `true` and the non-nil `session_id` UUID. |
+| F-07 | **Closed** | Doc 04 §4 :195, :207, :211, :213 and the route table :303 (claim after #11 with the #9 ETag, refusal at #10/#11 writes nothing, `failed` only after the claim); doc 05 AUTH-APR-10/11/12 (:113–115, "no `set` on `proposals/{id}`", barrier test); console rules §1 (claim row); `github-rest-and-git` skill :22; example 01 README and comment. |
+| F-08 | **Closed** | auth.md §2 :59–92 (`ApproveGuardOptions`, #1–#3 before `verifyAccessToken`, `403 not_production` before `401`), §6 :173–180 and §7 :215 (`/auth/confirm` sign-out by type); auth-flows §4.3 :161, §4.5 :221–230; doc 05 A10c (:222) and the sign-out assertions (:229); doc 04 §5.2 step 2.5 exception (:280). |
+| F-09 | **Closed** | `knowledge/qa-engineer/examples/04-e2e-auth-mocked-supabase/playwright.config.ts`: `workers: 1`, `retries: 0`, timeouts 60 s / 15 s, a free random port. The flake is gone (runner result below). |
+| F-10 | **Closed** | `knowledge/security-expert/examples/02-request-guard-csrf-origin/guard.ts`: `x-job-mac` → `403 job_mac_not_accepted` before the URL and Origin checks; every body is one `RequestGuardCode`; the Approve-only hand-on of a missing token (D6). 9/9 tests; four mutations each fail a test. Doc 04 §5.2 adopted the code names (:276–290). |
+| F-11 | **Closed** | [console rules](../console-rules.md) §1 (D4/D6), §2 (request-guard order and codes, D1, D2, D3), §3 (`auth/**`, D5), §6.1 (F-03), the D9 line, §9 (D7), §11 #3 (sign-up setting = `SIGN_UP_OPEN`); threat model SEC-06, SEC-11, SEC-13, SEC-18. |
+| F-12 | **Closed** | `docs/plan/supabase-auth-plan.md:53` (localhost struck through, superseded) and §5 item 4 (:84, Deploy Previews struck through, superseded). |
+
+The items from the first §5 list:
+- **Old gate in `.claude/` and `CLAUDE.md`:** `grep -rn -E "CONSOLE_PASSWORD_HASH|SESSION_SECRET|scrypt|__Host-session|/api/session|password gate"` leaves only lines that say superseded, retired or "replaces the password gate" (`web-app-security:10`, `secrets-management:19`, `netlify-serverless-patterns:24,27`, `technical-decision-records:15`, the Juno agent :38, :76, `CLAUDE.md:56`). **Clean.**
+- **`llm-agent-security` and `security-testing` against D4 and D5:** both deny `auth/**` and `public/auth/**` with the D5 meaning. **Low, not blocking (Kit):** the `security-testing` AUTH-APR line (:13) doesn't yet say that a `409 proposal_changed` or `422 proposal_invalid` leaves the proposal `pending` with no write, and its AUTH-API line doesn't list `x-job-mac` → 403 on browser routes. Doc 05 (the authority) already has both, so a builder who follows the skill to doc 05 gets it right.
+- **D8:** the "(the orchestrator called it L3)" aside appears nowhere outside this review.
+- **Runner:** clean, below.
+
+Checks run (2026-12-15):
+- `bash knowledge/run-all-examples.sh`: **52 passed, 0 failed** (exit 0), including `qa 04 auth e2e` and its must-fail twin (F-09 closed).
+- Security examples: approve gate, job MAC, request guard 9/9, allow-list and scan 9/9, strict `tsc` exit 0.
+
+## 6. The `profiles` migration (`supabase/migrations/20261214202923_profiles.sql`, Juno), first review
+
+Reviewed as a build-phase file: nothing applies it until §4.1 holds. Tested with Juno's PGlite harness on a Supabase shim (`MIGRATION=<path> node --test rls.test.ts`): **17/17 pass**; applied twice (`APPLY_TWICE=1`): 17/17, so it is idempotent; with the broken "update own profile" policy (`EXTRA_SQL=broken-policy.sql`): the suite **fails**, so it bites.
+
+What holds up:
+- **Grants:** `revoke all … from public, anon, authenticated, service_role`, then `grant select … to authenticated` only. No insert, update or delete grant anywhere, so TRUNCATE and REFERENCES (which RLS doesn't cover) are closed by the grant. `anon` has nothing.
+- **RLS:** enabled. Exactly one policy, SELECT to `authenticated`, `using ((select auth.uid()) = id)`. No `auth.uid() is null` branch.
+- **Trigger:** `security definer`, `set search_path = ''`, schema-qualified insert of `id` only, so `role` always takes the default and metadata is never read. Execute revoked from `public`, `anon`, `authenticated` and `service_role`. `drop trigger if exists` replaces a starter-template trigger of the same name.
+- **No `FORCE ROW LEVEL SECURITY`: accepted.** FORCE only subjects the table **owner** to the policies. `anon` and `authenticated` are subject either way ("Table owners normally bypass row security as well, though a table owner can choose to be subject to row security with ALTER TABLE … FORCE ROW LEVEL SECURITY", PostgreSQL). With FORCE and, rightly, no insert or update policy, the owner-run trigger and the lead's promotion would fail unless the owner has `BYPASSRLS`, and a failing trigger blocks every sign-up. Adding owner policies to make FORCE work would add write paths for no gain against clients.
+- **Backfill:** inserts missing ids only, `on conflict do nothing`, never changes a role.
+- **Promotion:** not executed, documented as a one-time SQL-editor step for the lead.
+
+| Id | Sev | Where | Risk → fix |
+|---|---|---|---|
+| F-13 | Medium | `supabase/migrations/20261214202923_profiles.sql:17–19, 108–150` (Juno) | The header says the self-check aborts if a pre-existing `profiles` table (for example from a starter template) differs from the design, because `create table if not exists` would skip it silently. **It doesn't, for three cases I ran** (PGlite, a pre-existing table, then the migration): `role … default 'super_admin'` (every new sign-up would become `super_admin`), a check constraint that also allows `'admin'` (the `LIKE '%user%super_admin%'` test passes it), and `id` without the foreign key to `auth.users` and `on delete cascade`. In each case the migration **applied** without error. Most of the harness tests still caught these, but the harness doesn't run on the live project; the self-check does. → In the self-check, assert: the `role` column default is exactly `'user'::text`; the check constraint definition is exactly `CHECK ((role = ANY (ARRAY['user'::text, 'super_admin'::text])))`; `id` is the primary key and has a foreign key to `auth.users(id)` with `ON DELETE CASCADE`; the columns are `uuid` and `text NOT NULL`; the trigger `on_auth_user_created` exists on `auth.users` and calls `public.handle_new_user`; `public.handle_new_user` is owned by the table owner (else the trigger's insert is subject to RLS and every sign-up fails); and `MAINTAIN` is not granted to `anon` or `authenticated` (PostgreSQL 17). Add one pre-existing-table case per check to the harness (`PRE_SQL`), each expecting the migration itself to throw. |
+
+**To verify on a throwaway Supabase project before the real one** (the shim is not hosted Supabase):
+1. `supabase db push` succeeds, then pgTAP AUTH-RLS-01..16 pass against it.
+2. Table owner and function owner are the same role: `select tableowner from pg_tables where schemaname = 'public' and tablename = 'profiles'` and `select proowner::regrole from pg_proc where proname = 'handle_new_user'`. Then one real email sign-up and one Google sign-up each create a `user` row, with no "Database error saving new user".
+3. For the record (FORCE stays off either way): `select rolbypassrls from pg_roles where rolname = 'postgres'`.
+4. Over the Data API: `GET /rest/v1/profiles` with only the publishable key returns no rows or 401; with a user's token, only that user's row; `PATCH` of `role` with a user's token is refused.
+5. The lead's promotion in the SQL editor works, and `select … where role = 'super_admin'` returns exactly one row.
+
+Verdict on the migration: **not to be applied until F-13 is fixed** and I re-review it. This does not hold up the design-phase push.
 
 ## Sources
 - Repo: [`threat-model.md`](../threat-model.md), [`console-rules.md`](../console-rules.md), `knowledge/security-expert/docs/supabase-auth-server-facts.md` (redirect matching, `GET /user` session check, `amr`), [`architecture/auth.md`](../../architecture/auth.md).
 - Supabase sessions (sessions on Free never time out; `signOut` scopes): <https://supabase.com/docs/guides/auth/sessions>, <https://supabase.com/docs/reference/javascript/auth-signout>
 - Supabase general configuration ("Allow new users to sign up"): <https://supabase.com/docs/guides/auth/general-configuration>
 - OWASP Forgot Password ("invalidate existing sessions"): <https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html>
+- PostgreSQL, row security (owners bypass unless FORCE; TRUNCATE and REFERENCES not subject to row security): <https://www.postgresql.org/docs/current/ddl-rowsecurity.html>
+- Supabase, Row Level Security and default grants: <https://supabase.com/docs/guides/database/postgres/row-level-security>
