@@ -189,6 +189,24 @@ begin
     raise exception 'profiles: trigger on_auth_user_created (after insert for each row on auth.users) is missing or wrong';
   end if;
 
+  -- No other trigger may touch the role (Ward's review F-14). A starter-template trigger on auth.users that copies
+  -- raw_user_meta_data into profiles, or a BEFORE INSERT/UPDATE trigger or a rewrite rule on profiles, could set
+  -- role = 'super_admin' for any sign-up, and none of the checks above would see it.
+  if exists (select 1 from pg_catalog.pg_trigger g
+             where g.tgrelid = 'auth.users'::regclass and not g.tgisinternal and g.tgname <> 'on_auth_user_created') then
+    raise exception 'profiles: auth.users has triggers other than on_auth_user_created (%). Inspect them with: select tgname, tgfoid::regprocedure from pg_trigger where tgrelid = ''auth.users''::regclass and not tgisinternal; and drop any that writes public.profiles',
+      (select string_agg(g.tgname::text, ', ' order by g.tgname) from pg_catalog.pg_trigger g
+       where g.tgrelid = 'auth.users'::regclass and not g.tgisinternal and g.tgname <> 'on_auth_user_created');
+  end if;
+  if exists (select 1 from pg_catalog.pg_trigger g where g.tgrelid = t and not g.tgisinternal) then
+    raise exception 'profiles: public.profiles must have no triggers (found: %). Inspect them with: select tgname, tgfoid::regprocedure from pg_trigger where tgrelid = ''public.profiles''::regclass and not tgisinternal',
+      (select string_agg(g.tgname::text, ', ' order by g.tgname) from pg_catalog.pg_trigger g where g.tgrelid = t and not g.tgisinternal);
+  end if;
+  if exists (select 1 from pg_catalog.pg_rules where schemaname = 'public' and tablename = 'profiles') then
+    raise exception 'profiles: public.profiles must have no rewrite rules (found: %). Inspect them with: select rulename, definition from pg_rules where schemaname = ''public'' and tablename = ''profiles''',
+      (select string_agg(rulename::text, ', ' order by rulename) from pg_catalog.pg_rules where schemaname = 'public' and tablename = 'profiles');
+  end if;
+
   -- Grants: no write-type privilege and no execute for client roles; anon cannot even select.
   if current_setting('server_version_num')::int >= 170000 then
     privs := pg_catalog.array_append(privs, 'MAINTAIN');  -- MAINTAIN exists from PostgreSQL 17
