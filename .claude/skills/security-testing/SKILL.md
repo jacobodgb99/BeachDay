@@ -5,7 +5,7 @@ description: "Test Beach Day's security controls: the 401/403 matrix on every /a
 
 # Security testing (Q3)
 
-Owner: qa-engineer. Shared by: security-expert, agent-console-engineer. Full list: `docs/05-testing-and-accessibility.md` §1.2–1.9 (test ids) and `docs/security/threat-model.md` §3–4 (threat → test). Supabase Auth is **Proposed in D-007**; the `AUTH-LEGACY-*` password-gate tests are deleted, never skipped, when it is accepted.
+Owner: qa-engineer. Shared by: security-expert, agent-console-engineer. Full list: `docs/05-testing-and-accessibility.md` §1.2–1.9 (test ids) and `docs/security/threat-model.md` §3–4 (threat → test). Supabase Auth is **Accepted in D-007 (2026-12-14)**; the `AUTH-LEGACY-*` password-gate tests are deleted, never skipped.
 
 Must exist **before the commit path is enabled**. All offline: Supabase and Claude are an injected `fetch` that records every call, tokens come from locally generated keys, never real secrets.
 - **AUTH-API** (every `/api/*` route, one exported route list so a new route fails a completeness test): no token, malformed, expired, wrong `iss`, wrong `aud`, `alg` none or HS256 confusion → **401**; role `user` or no profile → **403**; `super_admin` → 2xx; the role comes from `profiles`, never a claim. Supabase unreachable → **503**. Zero outbound calls on early refusals. Check order: env guard → Origin → token.
@@ -14,7 +14,7 @@ Must exist **before the commit path is enabled**. All offline: Supabase and Clau
 - **AUTH-JOB**: forged, expired, wrong-role or double-delivered job MAC → refused or runs once; `agent-run` accepts no bearer token and Approve accepts no job MAC.
 - **AUTH-ENV and AUTH-SCAN**: `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, an `sb_secret_` value or a `service_role` JWT in the environment → 500 on every Function; a publishable key without the `sb_publishable_` prefix → 500; the `dist/` scan fails on those and on any `VITE_*` other than the public pair, and passes `sb_publishable_…`.
 - **AUTH-RED**: only the two exact callback URLs, no wildcard (a lone `*` too), no localhost in production, `safeNext` rejects `//host` and `/\host`.
-- **Allow-list bypass** at proposal **and** approve time, including a proposal tampered with in Blobs: `netlify/functions/x.mts`, `../etc/passwd`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, the narrowed D-007 entries (`console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`), backslash and NUL paths, 11 files, 201 KB.
+- **Allow-list bypass** at proposal **and** approve time, including a proposal tampered with in Blobs: `netlify/functions/x.mts`, `../etc/passwd`, `.github/workflows/a.yml`, `package.json`, `public/sw.js`, `public/_headers`, the narrowed D-007 entries (`console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`), backslash and NUL paths, 11 files, 201 KB.
 - Content with `sk-ant-…`, `github_pat_…`, `BEGIN PRIVATE KEY`, `sb_secret_…`, a `service_role` JWT, or `process.env` in `src/**` → rejected.
 - Background job delivered twice (Netlify retry) → runs once.
 - Logs redact `authorization`, `apikey`, cookies and JWT-shaped strings; the console stores nothing in web storage except Supabase's own key.

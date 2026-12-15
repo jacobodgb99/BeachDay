@@ -6,7 +6,7 @@ description: "Add Continue with Google to Beach Day through Supabase: the Google
 
 Owner: supabase-auth-engineer. Shared by: security-expert, ux-designer-apple-hig, mobile-pwa-expert, frontend-engineer.
 
-Status: part of the Proposed D-007 design. Google's client secret lives only in the Supabase dashboard, never in the repo, Netlify variables or the browser.
+Status: part of D-007 (Accepted 2026-12-14). Google's client secret lives only in the Supabase dashboard, never in the repo, Netlify variables or the browser.
 
 ## Setup the lead does (Google Cloud and Supabase)
 Source: <https://supabase.com/docs/guides/auth/social-login/auth-google>

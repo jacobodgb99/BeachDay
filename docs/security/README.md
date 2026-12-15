@@ -1,6 +1,6 @@
 # Security docs
 
-Owner: security-expert (Ward), who holds the release veto. These files describe the **proposed** Supabase Auth design ([D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), not accepted) and the console rules that hold under any sign-in design.
+Owner: security-expert (Ward), who holds the release veto. These files describe the Supabase Auth design ([D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), **accepted by the lead on 2026-12-14**) and the console rules. The lead's open items (L2 MFA, L3 console origin, L4 sign-up) are still open, and commits stay off until the release gate in [`console-rules.md` §11](console-rules.md) passes.
 
 | File | What |
 |---|---|

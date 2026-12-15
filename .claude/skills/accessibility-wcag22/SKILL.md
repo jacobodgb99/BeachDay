@@ -1,6 +1,6 @@
 ---
 name: accessibility-wcag22
-description: "Make Beach Day meet WCAG 2.2 AA: contrast and colour-independent meaning, target sizes, focus not obscured, no drag-only controls, live regions for updates and chat, screen readers (VoiceOver, TalkBack), and accessible sign-in (Supabase Auth, proposed in D-007). Use when designing, building or reviewing any screen, component or interaction."
+description: "Make Beach Day meet WCAG 2.2 AA: contrast and colour-independent meaning, target sizes, focus not obscured, no drag-only controls, live regions for updates and chat, screen readers (VoiceOver, TalkBack), and accessible sign-in (Supabase Auth, D-007). Use when designing, building or reviewing any screen, component or interaction."
 ---
 
 # Accessibility, WCAG 2.2 AA (D5)

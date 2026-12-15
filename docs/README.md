@@ -2,7 +2,7 @@
 
 **Beach Day** is a mobile-first, installable web app (PWA) on Netlify. You pick a South Florida beach and see whether today and the next few days are good beach days. The score comes from the free, keyless **Open-Meteo** Forecast and Marine APIs. The app also has an **Agent Console**: a page where the project lead can chat with the project's agents (`.claude/agents`) and approve the code changes they propose. Approved changes are committed to GitHub, and Netlify redeploys.
 
-Today the console is behind its own password gate. [D-007](decisions.md) (**Proposed**, not accepted) replaces that gate with **Supabase Auth**: people sign up and sign in with email and password or Continue with Google, but only a `super_admin` can use the console. Whether sign-up is open to everyone is still a lead decision. Design: [`architecture/auth.md`](architecture/auth.md).
+[D-007](decisions.md) (**Accepted** by the lead on 2026-12-14) replaces the console's old password gate with **Supabase Auth**: people sign in with email and password or Continue with Google, but only a `super_admin` can use the console. It is designed, not built yet. Still open for the lead: MFA for `super_admin` (L2), a separate console origin (L3), whether sign-up is open to everyone (L4) and the minimum password length (L5). Design: [`architecture/auth.md`](architecture/auth.md) (§15 lists the open items).
 
 These docs are the shared context for the team of expert agents that will build the app. Read this page first, then the file for your area.
 
@@ -13,7 +13,7 @@ These docs are the shared context for the team of expert agents that will build 
 | 03 | [Architecture: static Netlify site + Functions](03-architecture.md) | repo layout, `netlify.toml`, functions, Blobs, env vars, deploys |
 | 04 | [Agent Console: chat, proposals, approve → commit → redeploy, security](04-agent-console.md) | console UI, Claude API functions, GitHub commits, auth, rate limits, long jobs |
 | 05 | [Testing and accessibility](05-testing-and-accessibility.md) | tests, CI, WCAG 2.2 AA, device checks |
-| — | [Architecture notes](architecture/) (start with [auth](architecture/auth.md)) | sign-in, tokens, roles, Functions guard, env vars, setup the lead does (D-007, proposed) |
+| — | [Architecture notes](architecture/) (start with [auth](architecture/auth.md)) | sign-in, tokens, roles, Functions guard, env vars, setup the lead does (D-007) |
 | — | [Security](security/) (threat model, console rules, reviews) | anything touching `/api/*`, secrets, the allow-list or Approve |
 | — | [UX design](design/ux/) (e.g. auth flows, states and copy) | screens, states, copy and accessibility |
 | — | [Plans](plan/) (task boards per phase) | what is being worked on, by whom, and what's left |
@@ -30,10 +30,10 @@ These docs are the shared context for the team of expert agents that will build 
 5. **A PWA is enough for v1.** Android (Chrome with Google Mobile Services, Samsung Internet) installs a real WebAPK. iOS 16.4+ uses Share → Add to Home Screen in Safari, Chrome, Edge or Firefox, with no install prompt API. A manifest with 192 and 512 px icons is required; a service worker is not required to install but is needed for offline. Use **Capacitor** only for App Store presence, widgets, background tasks, or iOS push for users who won't add the app to their Home Screen.
 6. **Netlify Function limits shape the console:** synchronous and **streaming** functions get 60 s, **background** functions get 15 min (immediate 202, retried on error), scheduled functions get 30 s. So chat streams through a 60 s function, and change jobs run in a background function that writes progress to **Netlify Blobs** (strong consistency) while the UI polls.
 7. **Security for the Agent Console:**
-   - **Accepted today:** our own password gate on every `/api/*` endpoint (a scrypt hash, an HttpOnly SameSite=Strict cookie, Origin checks, and a lockout after failed logins).
-   - **Proposed in [D-007](decisions.md)** (not accepted): **Supabase Auth** replaces the gate.
+   - **Accepted in [D-007](decisions.md)** (2026-12-14): **Supabase Auth** replaces the earlier password gate (a scrypt hash, an HttpOnly SameSite=Strict cookie and a lockout after failed logins).
      - Every `/api/*` call carries a Supabase access token. The Function verifies it (ES256, JWKS) **and** reads the role from `public.profiles` with the caller's own token. Only `super_admin` passes.
-     - Approve also checks the session with the Auth server and asks for a recent sign-in.
+     - Approve first refuses anything outside the production deploy context or while the kill switch is off, before any token work; then it also checks the session with the Auth server and asks for a recent sign-in.
+     - Refusals carry only contract codes, such as `403 not_super_admin` and `500 misconfigured`.
      - Only the project URL and the publishable key are used. A Supabase secret key is never set, and Functions fail closed if one is.
      - Details: [`architecture/auth.md`](architecture/auth.md).
    - Secrets only in Netlify environment variables, never in the browser. On the **Free plan** ([D-004](decisions.md)) there are no scopes or secret scanning, so our own post-build scan fails any build whose output contains them.
@@ -51,11 +51,11 @@ These docs are the shared context for the team of expert agents that will build 
 
 ## Decisions
 
-See the [decision log](decisions.md): D-001 PWA + static + Functions only · D-002 no rip-current proxy, link to NWS · D-003 Approve commits straight to `main` · D-004 Netlify Free plan · D-005 fine-grained PAT · D-006 Claude billed directly to Anthropic · **D-007 Supabase Auth replaces the console password gate (Proposed; amends D-001 and D-004 if accepted)**.
+See the [decision log](decisions.md): D-001 PWA + static + Functions only · D-002 no rip-current proxy, link to NWS · D-003 Approve commits straight to `main` · D-004 Netlify Free plan · D-005 fine-grained PAT · D-006 Claude billed directly to Anthropic · **D-007 Supabase Auth replaces the console password gate (Accepted 2026-12-14; amends D-001 and D-004; lead questions L2–L5 still open)**.
 
 ## Open questions for the team
 
-- Should the Agent Console be in the same Netlify site (current plan) or a separate site? (On the Free plan a second site shares the same 300 credits.)
+- Should the Agent Console be in the same Netlify site (current plan) or on its own origin? This is now lead decision **L3** in [`architecture/auth.md`](architecture/auth.md) §15 (the security expert recommends its own origin; on the Free plan a second site shares the same 300 credits).
 - Spanish localisation in v1 or v2?
 - Final beach list and its checked marine coordinates (doc 01 §5).
 
@@ -73,6 +73,6 @@ See the [decision log](decisions.md): D-001 PWA + static + Functions only · D-0
   - Claude Code subagent docs
   - GitHub REST docs: contents, git trees/commits/refs, fine-grained PATs, rate limits, best practices, rulesets
   - W3C WCAG 2.2
-  - 2026-12-11, for the proposed D-007: Supabase Auth docs (JWTs, signing keys, sessions, PKCE, redirect URLs, Google login, identities, rate limits, SMTP, API keys, MFA, managing user data, RLS) and the supabase-js reference. Sources are in [`architecture/auth.md`](architecture/auth.md)
+  - 2026-12-11, for D-007 (then proposed, accepted 2026-12-14): Supabase Auth docs (JWTs, signing keys, sessions, PKCE, redirect URLs, Google login, identities, rate limits, SMTP, API keys, MFA, managing user data, RLS) and the supabase-js reference. Sources are in [`architecture/auth.md`](architecture/auth.md)
 - **Safety thresholds** came from web searches of EPA, NWS, CDC and Florida DEP pages, listed in doc 01's sources. The NWS API (`api.weather.gov`) was not reachable from the research environment; its details are marked "to verify".
 - **Live checks:** Open-Meteo calls (units, multi-location requests, CORS and rate-limit headers, the invalid `rip_current_risk` variable, grid snapping) were run against the real API.

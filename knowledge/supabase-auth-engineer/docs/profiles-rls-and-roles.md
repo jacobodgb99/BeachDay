@@ -50,7 +50,7 @@ The same page's trigger reads `new.raw_user_meta_data ->> 'first_name'`. Our tri
 - The hook "runs before a token is issued and allows you to add additional claims". It is available on "Free, Pro". The page's own example reads `public.profiles` inside the hook and needs `grant ... to supabase_auth_admin` and `revoke all ... from authenticated, anon, public`.
 - Effect: the role would be in every token (no per-request profile read) but only as fresh as the last refresh (up to the access-token lifetime, 1 hour by default). A demoted `super_admin` would keep the claim for that time, and the claim is exactly the kind of value a Function might trust blindly.
 - Cost of not using it: one extra HTTPS call to the Data API per request (the Function reads the profile with the caller's token). Fine at this scale; to measure in the build phase.
-- Decision proposed: no hook. The role is read per request and RLS is the check.
+- Decision: no hook (`docs/architecture/auth.md` §4, confirmed under D-007). The role is read per request and RLS is the check.
 
 ## Querying as the caller from a Function
 - The Data API accepts the user's JWT: "Your Supabase project accepts a JWT in the `Authorization: Bearer <jwt>` header." The publishable key goes in `apikey`.

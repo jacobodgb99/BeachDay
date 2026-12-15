@@ -9,7 +9,7 @@ Run every example:
 ```bash
 bash knowledge/run-all-examples.sh
 ```
-When written it printed `35 passed, 0 failed`. After the `supabase-auth-engineer` examples were added (2026-12-11) it printed `42 passed, 0 failed`. After the Supabase Auth design phase (D-007 Proposed; new auth examples from the PWA, Netlify, security, QA and UX agents, and the password-gate example replaced) it prints `52 passed, 0 failed` (2026-12-14).
+When written it printed `35 passed, 0 failed`. After the `supabase-auth-engineer` examples were added (2026-12-11) it printed `42 passed, 0 failed`. After the Supabase Auth design phase (D-007 design phase; new auth examples from the PWA, Netlify, security, QA and UX agents, and the password-gate example replaced) it prints `52 passed, 0 failed` (2026-12-14).
 
 Setup: Node 22+ (it runs `.ts` files directly) and Chromium for Playwright. The scripts also need these dev packages resolvable from `knowledge/node_modules`, which is git-ignored: `@playwright/test`, `@axe-core/playwright`, `vitest`, `typescript`, `@types/node`, `yaml`, `@anthropic-ai/sdk`, `@netlify/blobs`, `@netlify/functions`, `@electric-sql/pglite`, `jose`, `@supabase/supabase-js`, `@supabase/auth-js`, `rolldown`. Install them into a scratch folder and symlink it as `knowledge/node_modules`, so the project's `package.json` stays untouched (the netlify-engineer owns it). No example calls a real API, except the Open-Meteo example's opt-in `--live` mode.
 
@@ -40,7 +40,7 @@ Setup: Node 22+ (it runs `.ts` files directly) and Chromium for Playwright. The 
   - `role="img"` didn't hide SVG `<text>` in Chromium.
   - Headless `getInstallabilityErrors` is always `[]`.
 - **Design checks caught real issues.** The first token draft failed contrast in 4 places, and dark mode failed axe on default link colors.
-- **Supabase Auth design findings (2026-12-11; D-007 is still Proposed).**
+- **Supabase Auth design findings (2026-12-11; D-007 was Accepted on 2026-12-14).**
   - `supabase-js` 2.120.0 defaults to `flowType: 'implicit'`, not PKCE. The code must set `flowType: 'pkce'` itself (`supabase-auth-engineer/docs/redirect-urls-and-pkce.md`).
   - `getClaims()` checks the signature and `exp` only. It accepts a wrong issuer and audience, and for an HS256 token it calls the Auth server instead of rejecting it. The Function guard checks `iss`, `aud`, `role` and `alg` itself (`02-function-guard-jwt`).
   - Supabase's own "profiles" example has an "update their own profile" policy. On a table with a `role` column it lets a user promote themselves. `01-profiles-rls-pglite/broken-policy.sql` shows it failing the suite.

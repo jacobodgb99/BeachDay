@@ -14,9 +14,9 @@ Owner: netlify-engineer. Shared by: security-expert, agent-console-engineer.
 | `GITHUB_TOKEN` | fine-grained PAT, approve Function only (D-005) |
 | `GITHUB_READ_TOKEN` | same recipe as the PAT with Contents **read-only**; background job reads only |
 | `JOB_HMAC_KEY` | ≥ 32 random bytes; signs and verifies background-job identity |
-Public by design (Proposed D-007): `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`). The browser bundle and the Functions read the same pair. Any other `VITE_*` variable fails the build, because Vite embeds every one.
+Public by design (D-007, Accepted 2026-12-14): `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_…`). The browser bundle and the Functions read the same pair. Any other `VITE_*` variable fails the build, because Vite embeds every one.
 Non-secret config: `GITHUB_OWNER`, `GITHUB_REPO`, `AGENT_DAILY_TOKEN_BUDGET`, `CONSOLE_COMMITS_ENABLED`.
-**Forbidden, never set anywhere:** `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any `sb_secret_` value, any JWT whose payload says `service_role`. They bypass RLS or mint tokens. Every Function fails closed (500) if one exists. Removed with D-007: `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` (keep them until the new build passes its smoke test, so a rollback still works).
+**Forbidden, never set anywhere:** `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_JWT_SECRET`, any value that contains `sb_secret_`, any JWT whose payload says `service_role`. They bypass RLS or mint tokens. One canonical rule (security review F-03, `docs/security/console-rules.md` §6): a variable **name** matching `/(^|_)SERVICE_(ROLE|KEY)|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)/i` fails **even when its value is empty**. Every Function fails closed with `500 misconfigured` (the body names no variable; the log lists names, never values). Retired with D-007 (superseded, do not recreate): `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET`. Delete them from Netlify once the new build passes its smoke test.
 
 ## Free-plan reality (D-004)
 - **No scopes:** every variable is visible to the build *and* Functions. So build scripts must never print or embed env values, and no secret gets a `VITE_` prefix.

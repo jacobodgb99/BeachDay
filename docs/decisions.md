@@ -116,16 +116,16 @@ Facts that shape the choice:
 | C. **Supabase Auth** (hosted) + one `profiles` table under RLS; Functions verify tokens | Yes | none of ours; one hosted service (and an SMTP provider) | Supabase Free; no Netlify credits | Amends D-001's "no third-party backends"; frees one D-004 rate-limit rule |
 | D. Netlify Identity or another IdP | Varies | none | Varies | Not researched for this draft; the lead named Supabase |
 
-### Decision (proposed)
+### Decision
 
 **C.**
 - The browser signs in at Supabase with `@supabase/supabase-js`, using the **publishable key** and `flowType: 'pkce'`.
 - Every Netlify Function checks the bearer access token on every request: ES256 only, JWKS signature, `exp`, `iss`, `aud`, `role`. It then reads `public.profiles.role` **with the caller's own token** under RLS, and requires `super_admin`.
-- Approve also checks the token with the Auth server and requires a recent sign-in: the latest `amr` timestamp from a password, OAuth or MFA sign-in at most 600 s old (`REAUTH_WINDOW_S`), decided by the security expert in [`security/console-rules.md`](security/console-rules.md) §1.1. If the lead turns MFA on, Approve also requires `aal2`.
+- Approve first refuses, from the request, env and deploy context alone and before any token work, a job-MAC header, a non-production deploy context and a closed kill switch (`requireSuperAdmin(req, "approve", { deployContext })`, [`architecture/auth.md`](architecture/auth.md) §2). It then also checks the token with the Auth server and requires a recent sign-in: the latest `amr` timestamp from a password, OAuth or MFA sign-in at most 600 s old (`REAUTH_WINDOW_S`), decided by the security expert in [`security/console-rules.md`](security/console-rules.md) §1.1. If the lead turns MFA on, Approve also requires `aal2`.
 - The role is never taken from the token, `user_metadata` or the browser. No custom access-token hook.
-- No Supabase secret key or `service_role` key is ever set. Functions fail closed if one is.
+- No Supabase secret key or `service_role` key is ever set. Functions fail closed (`500 misconfigured`) if one is. Refusal bodies carry only contract codes (for example `403 not_super_admin`).
 - Background jobs trust a record MACed with `JOB_HMAC_KEY` at enqueue.
-- Email confirmation and reset are code-first (an emailed one-time code; length and lifetime to verify in the dashboard), with a verify-only link to our own origin that strips `token_hash` from the URL after use.
+- Email confirmation and reset are code-first (an emailed one-time code; length and lifetime to verify in the dashboard), with a verify-only link to our own origin (`/auth/confirm`, built from the Vite entry `auth/index.html`) that strips `token_hash` from the URL after use and leaves no session behind: it signs out locally after confirming an email, and globally after a password reset by link.
 - The redirect allow-list is exactly the two production URLs (`/auth/callback`, `/auth/confirm`): no wildcard and no Deploy Preview entry. A `**` host pattern is a **verified** open redirect to any host, and Supabase accepts any path on the Site URL's host anyway (security expert, from the Auth server's source; [`security/console-rules.md`](security/console-rules.md) §9).
 
 ### Consequences
@@ -135,7 +135,7 @@ Facts that shape the choice:
 - **CSP:** `connect-src` adds `https://<project-ref>.supabase.co`.
 - **New owner:** `supabase-auth-engineer` for `src/auth/**`, `supabase/**` and `_lib/supabase-auth.ts`. Ward reviews.
 - **Main risk moves to XSS:** tokens live in `localStorage`, so the strict CSP and `textContent`-only rendering become the console's main defence. CSRF no longer reaches `/api/*`, because nothing is sent automatically. The `Origin` check stays as defence in depth.
-- **Revocation window:** a signed-out access token stays valid until it expires. The proposal is a 15-minute JWT expiry, and Approve checks the session with the Auth server.
+- **Revocation window:** a signed-out access token stays valid until it expires. The proposed JWT expiry is 15 minutes (L7, still the lead's call), and Approve checks the session with the Auth server.
 - **Availability:** a paused or unreachable Supabase project locks the console (it fails closed with 503). The public forecast app is unaffected. The lead restores the project in the dashboard.
 - **Perimeter:** the lead's Google account (automatic linking by email) and the SMTP provider join the security perimeter. "Confirm email" stays on.
 - **D-005 is not affected.** The `main`-writing PAT is unchanged. `GITHUB_READ_TOKEN` is a second fine-grained PAT with Contents **Read** only, recorded as a console rule by the security expert in `docs/security/`. If the lead wants it in the decision log too, that is a small D-005 note.
@@ -146,15 +146,15 @@ Facts that shape the choice:
 
 ### Open questions for the lead
 
-Not decided by this decision; still open after acceptance. Threat ids are the security expert's ([`security/threat-model.md`](security/threat-model.md)); full table in [`architecture/auth.md`](architecture/auth.md) §15.
+Not decided by this decision; still open after acceptance. Numbered as in [`architecture/auth.md`](architecture/auth.md) §15, which is canonical (L1 was accepting D-007). Threat ids are the security expert's ([`security/threat-model.md`](security/threat-model.md)).
 
-1. **MFA (`aal2`) for `super_admin`.** Without it **TH-03 is High**: whoever controls the lead's mailbox (password reset) or Google account controls `main`. The security expert recommends TOTP (free) required at Approve before commits are first enabled. Declining means recording it as an accepted risk with this decision.
-2. **A separate origin for the console.** **TH-11 is High:** approved `src/**` code runs on the same origin as `/console/` and can read the lead's access and refresh tokens from `localStorage`. The security expert recommends its own origin (for example a second Netlify project); that would need its own decision record (D-001 shape, D-004 credits). Keeping one origin means recording the accepted risk here.
-3. **Turn off "Allow new users to sign up"?** **TH-19:** any signed-up stranger can send validly signed tokens, and each refused `/api/*` call still spends Netlify credits against D-004's cap. Recommended off until a user feature needs accounts.
-4. **Minimum password length 15** (proposed; OWASP calls shorter passwords weak without MFA).
-5. Also open: CAPTCHA (proposed off), the SMTP provider, the 15-minute JWT expiry (the security expert confirmed it).
+- **L2: MFA (`aal2`) for `super_admin`.** Without it **TH-03 is High**: whoever controls the lead's mailbox (password reset) or Google account controls `main`. The security expert recommends TOTP (free) required at Approve before commits are first enabled. Declining means recording it as an accepted risk with this decision.
+- **L3: A separate origin for the console.** **TH-11 is High:** approved `src/**` code runs on the same origin as `/console/` and can read the lead's access and refresh tokens from `localStorage`. The security expert recommends its own origin (for example a second Netlify project); that would need its own decision record (D-001 shape, D-004 credits). Keeping one origin means recording the accepted risk here.
+- **L4: Turn off "Allow new users to sign up"?** **TH-19:** any signed-up stranger can send validly signed tokens, and each refused `/api/*` call still spends Netlify credits against D-004's cap. Recommended off until a user feature needs accounts. The dashboard setting is the control; the app's sign-up flag (a constant in `src/auth/`, owned by the supabase-auth-engineer) only hides Create account and must match it.
+- **L5: Minimum password length 15** (proposed; OWASP calls shorter passwords weak without MFA).
+- Also open: L6 CAPTCHA (proposed off), L7 the 15-minute JWT expiry (the security expert confirmed it), L8 the SMTP provider, L9 a Supabase custom domain.
 
-The security expert's release gate needs 1 and 2 recorded, each done or accepted as a risk, before `CONSOLE_COMMITS_ENABLED` is first set ([`security/console-rules.md`](security/console-rules.md) §11).
+The security expert's release gate needs L2 and L3 recorded, each done or accepted as a risk, before `CONSOLE_COMMITS_ENABLED` is first set ([`security/console-rules.md`](security/console-rules.md) §11).
 
 ### Sources
 

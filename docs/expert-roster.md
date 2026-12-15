@@ -1,6 +1,6 @@
 # Beach Day: expert roster (agents)
 
-> **Decisions (locked, see [decisions.md](decisions.md)):** Beach Day is a PWA on Netlify, with a static front end and Netlify Functions for the Claude and GitHub calls, and no other servers (D-001). No rip-current proxy (D-002). Approve commits straight to `main` (D-003). Netlify Free plan (D-004). Fine-grained PAT (D-005). **Proposed, not accepted:** D-007 replaces the console password gate with Supabase Auth and amends D-001 and D-004 (the roster below describes that design; the agent is `supabase-auth-engineer`).
+> **Decisions (locked, see [decisions.md](decisions.md)):** Beach Day is a PWA on Netlify, with a static front end and Netlify Functions for the Claude and GitHub calls, and no other servers (D-001). No rip-current proxy (D-002). Approve commits straight to `main` (D-003). Netlify Free plan (D-004). Fine-grained PAT (D-005). **Accepted 2026-12-14:** D-007 replaces the console password gate with Supabase Auth and amends D-001 and D-004 (the agent is `supabase-auth-engineer`). The lead's questions on MFA for `super_admin`, a separate console origin, sign-up on or off and password length stay open, and console commits stay off until the security expert's release gate passes.
 > This roster lists the agents needed to design, build, test and deploy the app, and to run its Agent Console. Each agent will live as a file in `.claude/agents/<name>.md` (format: [04-agent-console.md §2](04-agent-console.md)).
 
 ## 1. The team
@@ -21,12 +21,12 @@ There are **13 agents**: the 11 required roles plus **2 additions** (a front-end
 | 10 | `qa-engineer` | **Tess** | Proves it works: test strategy, unit, contract, end-to-end and accessibility test suites, device test passes, release sign-off. | `tests/**`, test config, QA reports, `docs/05-testing-and-accessibility.md` |
 | 11 | `netlify-engineer` | **Penny** | Owns the Netlify platform: `netlify.toml`, builds, deploy previews and production, environment variables and secrets, headers and CSP, Functions configuration and limits, Blobs, rate limits, monitoring and rollback. | `netlify.toml`, `public/_headers`, build scripts, `package.json` (via git) |
 | 12 | `frontend-engineer` *(added)* | **Remy** | Turns Sable's and Wren's designs into the fast, accessible forecast UI (beach picker, today card, multi-day strip, hourly chart, details) on top of the API and scoring modules. | `index.html`, `src/ui/**`, `src/main.ts` |
-| 13 | `supabase-auth-engineer` *(added)* | **Juno** | Owns sign-in with Supabase Auth (email and password, Continue with Google), the `profiles` table and its `role`, Row Level Security, and the token and role check that sits in front of every Function. Proposed in D-007. | `src/auth/**`, `supabase/**` (through git), `netlify/functions/_lib/supabase-auth.ts` (`security-expert` reviews) |
+| 13 | `supabase-auth-engineer` *(added)* | **Juno** | Owns sign-in with Supabase Auth (email and password, Continue with Google), the `profiles` table and its `role`, Row Level Security, and the token and role check that sits in front of every Function. Added with D-007 (Accepted 2026-12-14). | `src/auth/**`, `supabase/**` (through git), `netlify/functions/_lib/supabase-auth.ts` (`security-expert` reviews) |
 
 ### 1.1 Why two additions
 
 - **Added `frontend-engineer`:** someone has to build the main product screen. The designers design it, the PWA expert owns installing and offline, the Open-Meteo expert owns the data and the score, and the console engineer owns `/console/`. Without this role, the forecast UI, the thing users actually see, has no builder.
-- **Added `supabase-auth-engineer` (proposed with D-007):** sign-in touches the database policies, the token check in every Function and the browser client at once. Spread over the console engineer, the security expert and the front-end engineer, nobody would own the whole chain, and a gap between the policy, the guard and the client is how a stranger reaches Approve. One owner keeps them in step. The console engineer keeps `_lib/auth.ts` (the single guard built on `supabase-auth.ts`), and the security expert stays reviewer. Opus, because a mistake here is the costly kind (`docs/agent-brains.md`).
+- **Added `supabase-auth-engineer` (with D-007, Accepted 2026-12-14):** sign-in touches the database policies, the token check in every Function and the browser client at once. Spread over the console engineer, the security expert and the front-end engineer, nobody would own the whole chain, and a gap between the policy, the guard and the client is how a stranger reaches Approve. One owner keeps them in step. The console engineer keeps `_lib/auth.ts` (the single guard built on `supabase-auth.ts`), and the security expert stays reviewer. Opus, because a mistake here is the costly kind (`docs/agent-brains.md`).
 - **Considered and not added**, because an existing role covers the work:
 
 | Role | Covered by |
@@ -35,11 +35,11 @@ There are **13 agents**: the 11 required roles plus **2 additions** (a front-end
 | Meteorology / beach-safety specialist | `open-meteo-integration-expert` (scoring, sources in doc 01) and Wren (safety copy), reviewed by `security-expert` for "never say safe to swim" |
 | Accessibility specialist | Shared skill across Wren, Sable, `frontend-engineer`, `mobile-pwa-expert` and `qa-engineer`, enforced in the Definition of Done (doc 05) |
 | DevOps / SRE | `netlify-engineer`. There are no servers, so there's nothing else to operate. |
-| Backend / database engineer | The "backend" is Netlify Functions plus Blobs, owned by `agent-console-engineer` and `netlify-engineer`. The one hosted piece D-007 proposes (Supabase Auth and a `profiles` table) is owned by `supabase-auth-engineer`. |
+| Backend / database engineer | The "backend" is Netlify Functions plus Blobs, owned by `agent-console-engineer` and `netlify-engineer`. The one hosted piece D-007 adds (Supabase Auth and a `profiles` table) is owned by `supabase-auth-engineer`. |
 | Native iOS/Android (Capacitor) engineer | Not needed for v1 (doc 02 §4). `mobile-pwa-expert` reopens this question only if push notifications, widgets or the App Store become requirements. |
 | Technical writer | Each agent documents its own area; `software-architect` keeps the ADRs, `orchestrator` the plan and release notes |
 
-**Ownership notes.** Where two globs match a path, the more specific one wins (`netlify/functions/_lib/supabase-auth.ts` beats `netlify/functions/**`, as `src/ui/tokens.css` beats `src/ui/**`). Every other agent also owns its own `knowledge/<agent>/**` folder. `knowledge/supabase-auth-engineer/**` is written by Kit in the design phase and can move to Juno once the build phase starts (a change to this table and to `CLAUDE.md`).
+**Ownership notes.** Where two globs match a path, the more specific one wins (`netlify/functions/_lib/supabase-auth.ts` beats `netlify/functions/**`, as `src/ui/tokens.css` beats `src/ui/**`). Every other agent also owns its own `knowledge/<agent>/**` folder. `knowledge/supabase-auth-engineer/**` stays with Kit (through git); the lead can move it to Juno now that the build phase may start (a change to this table and to `CLAUDE.md`).
 
 ### 1.2 Who runs the Agent Console day to day
 
@@ -97,7 +97,7 @@ Agent abbreviations: **ORC** orchestrator · **META** meta-agent-builder · **AR
 | # | Skill | What it covers | Owner ● | Shared by ○ |
 |---|---|---|---|---|
 | S1 | **Threat modelling and security review** | Threat model for the console and app, reviewing proposals and PRs against it, release veto | SEC | ARC, ACE, NET, AUTH |
-| S2 | **Web application security** | Supabase bearer token and `super_admin` role check on every `/api/*` route (proposed in D-007; replaces the old password gate), why CSRF doesn't reach bearer tokens, token storage and XSS, CSP with the Supabase origin and security headers, safe rendering (no `innerHTML` for untrusted text), rate limiting | SEC | ACE, NET, FE, QA, AUTH |
+| S2 | **Web application security** | Supabase bearer token and `super_admin` role check on every `/api/*` route (D-007; replaced the old password gate), why CSRF doesn't reach bearer tokens, token storage and XSS, CSP with the Supabase origin and security headers, safe rendering (no `innerHTML` for untrusted text), rate limiting | SEC | ACE, NET, FE, QA, AUTH |
 | S3 | **LLM and agent security** | Prompt injection through repo files, user text or tool output; the model never commits; human approval; path allow-list and deny-list re-checked server-side; secret-pattern scanning; spend limits | SEC | ACE, META, ORC |
 | S4 | **Supply chain and repo hygiene** | Dependency review, lockfiles, no secrets in git, push rulesets, least-privilege tokens | SEC | NET, ARC |
 
@@ -122,7 +122,7 @@ Agent abbreviations: **ORC** orchestrator · **META** meta-agent-builder · **AR
 
 ### 2.7 Identity and access skills
 
-These three skills describe the proposed D-007 design. They are written for the design phase and are used for real once the lead accepts D-007.
+These three skills describe the D-007 design (Accepted 2026-12-14). Juno uses them to build `src/auth/**`, `supabase/**` and `_lib/supabase-auth.ts`; console commits stay off until the security expert's release gate passes.
 
 | # | Skill | What it covers | Owner ● | Shared by ○ |
 |---|---|---|---|---|

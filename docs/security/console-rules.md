@@ -100,7 +100,7 @@ DENY  = [
   "**/.env*", "**/*.pem", "**/*.key", "public/sw.js",
   "console/**", "src/console/**",                       // the console can't rewrite its own diff view or Approve button
   "src/pwa/**",                                         // install and update code persists on phones
-  "src/auth/**", "public/auth/**", "supabase/**",       // sign-in code and pages, migrations, RLS (D-007)
+  "src/auth/**", "auth/**", "public/auth/**", "supabase/**",   // sign-in code and pages, migrations, RLS (D-007)
   "src/types/auth.ts",                                  // the guard's contract
   "docs/decisions.md", "docs/security/**", "tests/security/**",   // the rules and the tests that enforce them
 ]
@@ -117,7 +117,11 @@ DENY  = [
   - `src/types/auth.ts` is **denied**. It is cheap to deny, and loosening it would weaken the compile-time checks on the guard.
   - `tests/**` stays allowed **only while the Netlify build runs no tests**. If the build ever runs tests, `tests/**` moves to DENY, because test code would run with every env var visible (D-004).
   - `tests/security/**` is denied now: an agent mustn't be able to weaken the tests that hold these rules.
-- Doc 04 §5.4 matches this list except the three entries above (`src/types/auth.ts`, `public/auth/**`, `tests/security/**`) and the session-key content rule. Needs → Otto.
+- **The `/auth/` pages (review D5):**
+  - `public/auth/**` means **any static file the build would serve under `/auth/`**. Such a page runs on our origin and receives `?code=` or `token_hash`, and Supabase accepts any path on the Site URL host (server facts §4).
+  - Today the design puts no file there. The landing page's HTML is a Vite entry at **`auth/index.html`** (repo root, like `console/index.html`), and its logic lives in `src/auth/**`.
+  - `auth/**` is denied explicitly. Root `auth/` isn't on ALLOW today, so this entry only keeps a future ALLOW change (for example `*.html` or `**`) from opening it.
+- Doc 04 §5.4 must match this list, including `src/types/auth.ts`, `auth/**`, `public/auth/**`, `tests/security/**` and the session-key content rule. Needs → Otto.
 
 ## 4. GitHub tokens and the job MAC
 - **`GITHUB_TOKEN`:** a fine-grained PAT, BeachDay only, Contents read/write, no Workflows, 90 days ([D-005](../decisions.md), unchanged). It is referenced **only** by the approve Function (`proposals.mts`).
@@ -150,10 +154,21 @@ DENY  = [
 | `JOB_HMAC_KEY` | secret | jobs, agent-run |
 | `CONSOLE_COMMITS_ENABLED`, `AGENT_DAILY_TOKEN_BUDGET`, `GITHUB_OWNER`, `GITHUB_REPO` | config | Functions |
 | `CONSOLE_PASSWORD_HASH`, `SESSION_SECRET` | **removed** with D-007 | — |
-| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any `*SERVICE_ROLE*` name, any value with `sb_secret_`, any JWT whose payload says `service_role` | **forbidden** | Every Function fails closed with 500 `misconfigured` (Penny's example 02 and Juno's example 02). The lead deletes Supabase secret keys and disables the legacy `anon`/`service_role` keys |
+| Any name or value matching the **canonical forbidden rule** below (`SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_JWT_SECRET`, …) | **forbidden** | Every Function fails closed with `500 misconfigured`, and the build's `dist/` scan fails. The lead deletes Supabase secret keys and disables the legacy `anon`/`service_role` keys |
+
+### 6.1 The canonical forbidden-secret rule (review F-03, one rule for every implementation)
+- **Name:** a variable whose name matches
+  `/(^|_)SERVICE_(ROLE|KEY)|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)/i`
+  is forbidden **even when its value is empty**. Being set is the misconfiguration.
+- **Value:** any variable whose value **contains** `sb_secret_`, or contains a JWT whose payload says `"role":"service_role"`, is forbidden. The test is a substring search, not `startsWith`, so a quoted or prefixed value still fails.
+- **Public pair:** `VITE_SUPABASE_URL` missing, or `VITE_SUPABASE_PUBLISHABLE_KEY` missing or not starting with `sb_publishable_`, is also `500 misconfigured`.
+- **Response:** one code, `500 misconfigured`, for every env-guard failure (review D2), so a response never tells an attacker which secret exists. The log names the offending **variable names**, never a value (AUTH-ENV-07).
+- **One implementation:** `netlify/functions/_lib/supabase-auth.ts` (Juno) exports it, and every Function calls it first. Penny's `knowledge/netlify-engineer/examples/02-function-guards`, Juno's `knowledge/supabase-auth-engineer/examples/02-function-guard-jwt` and doc 05 AUTH-ENV-01/02 follow this text. The build-time reference is `forbiddenEnv()` in `examples/03-path-allowlist-and-secret-scan/scan-dist.ts`, with tests. Changing the rule is a security change: Ward reviews it.
 
 - Build scripts never print or embed env values. No secret gets a `VITE_` prefix.
+- **The public "sign-up closed" flag is not a `VITE_*` variable** (review D9). It is a committed constant in `src/auth/` (for example `SIGN_UP_OPEN` in `src/auth/config.ts`), owned by Juno and changed through git. `src/auth/**` is deny-listed, so no agent can flip it. It is **UX only**. The control is the Supabase setting "Allow new users to sign up", and the two must match (SEC-18). Widening the public `VITE_*` pair needs Ward's review.
 - **`dist/` scan** (last build step, example 03). It **fails** on:
+  - any variable caught by the canonical forbidden rule (§6.1), set in the build environment;
   - the values of `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `GITHUB_READ_TOKEN` and `JOB_HMAC_KEY`, and of any other non-`VITE_` variable whose name looks secret;
   - `sk-ant-`, `github_pat_`, `gh?_`, private keys and `sb_secret_`;
   - any service_role JWT;
@@ -188,6 +203,11 @@ DENY  = [
   - `next` values go through `safeNext` (same-origin paths only);
   - `/auth/*` sends `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - `flowType: 'pkce'` is set explicitly and unit-tested (SEC-05). Email confirmation and reset are code-first (`verifyOtp`).
+- **`/auth/confirm` doesn't leave a session behind (review D7).** The link opens in whatever browser the mail app picked, sometimes on a device that isn't the person's, and on Free sessions never time out (auth.md §6), so a session left there is a standing refresh token.
+  - `type=email`: call `signOut({ scope: 'local' })` right after `verifyOtp` succeeds. The page already tells the person to sign in, and the copy is unchanged.
+  - `type=recovery`: keep the session only for the new-password form. After `updateUser` succeeds, call `signOut({ scope: 'global' })` and show "Password changed. Sign in with your new password." (OWASP Forgot Password: "invalidate existing sessions".) The fresh sign-in also gives a `password` `amr`.
+  - The in-app **code** path (no route) is unchanged: `others` scope after a reset, and that device stays signed in.
+  - Residual: an abandoned recovery form leaves a `recovery` session in that browser. `recovery` never passes Approve (§1.1).
 - The service worker never touches `*.supabase.co`, `/api/*`, or `/auth/*` URLs with `code` or `token_hash` (Pip, AUTH-SW-01).
 - Callback error text (`error_description`) is shown only as our own copy, never as HTML.
 
@@ -207,11 +227,11 @@ DENY  = [
   - That is an architecture change: Needs → Ellis, then a lead decision.
 - **If the lead keeps one origin:**
   - The human diff review of every browser-code proposal is the control, helped by the red-flag badge and MFA.
-  - The lead records it as an accepted risk when accepting D-007.
+  - The lead records it as an accepted risk under L3 (auth.md §15) before commits are enabled. Accepting D-007 did not decide it.
 
 ## 11. Preconditions before `CONSOLE_COMMITS_ENABLED` is first set to `"true"` (release gate)
-1. D-007 accepted by the lead (or the password-gate design built and reviewed instead).
+1. D-007 accepted by the lead: **met on 2026-12-14** ([decision log](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate)).
 2. Every test id mapped in `threat-model.md` §3 passes in CI, and doc 05 §1.7 live checks 1–3 plus SEC-01 and SEC-02 have been run (on a throwaway project, then the real JWKS check).
-3. The asymmetric ES256 signing key is active and the JWKS lists it. JWT expiry is 900 s. Confirm email is on. Custom SMTP is set up. No secret or legacy key is enabled. The Redirect URLs pass the lint.
+3. The asymmetric ES256 signing key is active and the JWKS lists it. JWT expiry is 900 s. Confirm email is on. Custom SMTP is set up. No secret or legacy key is enabled. The Redirect URLs pass the lint. The "Allow new users to sign up" setting matches the `SIGN_UP_OPEN` constant (SEC-18).
 4. Decisions recorded: MFA for `super_admin` (§1.2) and the console origin (§10), each either done or accepted as a risk.
 5. Ward's go in `docs/security/reviews/`.

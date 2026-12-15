@@ -6,7 +6,7 @@ description: "Design and test Row Level Security for Beach Day's public.profiles
 
 Owner: supabase-auth-engineer. Shared by: security-expert, qa-engineer, agent-console-engineer.
 
-Status: part of the Proposed D-007 design. SQL lives only as tested examples under `knowledge/supabase-auth-engineer/` until the build phase creates `supabase/` (owner: supabase-auth-engineer, through git).
+Status: part of D-007 (Accepted 2026-12-14). The migration lives in `supabase/migrations/` (owner: supabase-auth-engineer, through git, reviewed by the security expert); the tested examples stay under `knowledge/supabase-auth-engineer/`.
 
 ## Rules
 1. **RLS on every table** in an exposed schema, and revoke the default grants: "Adding policies doesn't remove them". Source: <https://supabase.com/docs/guides/database/postgres/row-level-security>

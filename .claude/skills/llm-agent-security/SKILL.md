@@ -15,7 +15,7 @@ Owner: security-expert. Shared by: agent-console-engineer, meta-agent-builder, o
 ## Path rules (`netlify/functions/_lib/allowlist.ts`; authoritative list: `docs/security/console-rules.md` §3)
 - ALLOW: `src/**`, `public/**`, `index.html`, `tests/**`, `docs/**`, `README.md`.
 - DENY (wins): `netlify/**`, `netlify.toml`, `public/_headers`, `public/_redirects`, `.claude/**`, `.github/**`, `package.json`, lockfiles, `vite.config.*`, `tsconfig*.json`, `**/.env*`, `**/*.pem`, `**/*.key`, `public/sw.js`.
-- DENY, narrowed for D-007 (Proposed; the console can't rewrite its own diff view, install code or sign-in): `console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**`, `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`.
+- DENY, narrowed for D-007 (Accepted 2026-12-14; the console can't rewrite its own diff view, install code or sign-in): `console/**`, `src/console/**`, `src/pwa/**`, `src/auth/**`, `public/auth/**` (any static file served under `/auth/` would receive one-time codes) and root `auth/**` (the landing's Vite entry `auth/index.html`; not on ALLOW today, denied explicitly so a later ALLOW change can't open it), `supabase/**`, `src/types/auth.ts`, `docs/decisions.md`, `docs/security/**`, `tests/security/**`.
 - Reject absolute paths, `..`, backslashes, NUL, > 200 chars, > 10 files, > 200 KB/file, binary.
 - Content scan: `sk-ant-`, `github_pat_`, `gh[pousr]_`, private keys, `sb_secret_`, any JWT whose payload says `"role":"service_role"`, `process.env` in `src/**`, and the Supabase session key (`sb-<ref>-auth-token`, `…-code-verifier`) outside `src/auth/**`.
 - Functions import only **types** from `src/**` (a runtime import would run approved agent code next to the secrets).

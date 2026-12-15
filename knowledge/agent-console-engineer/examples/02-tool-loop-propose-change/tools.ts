@@ -36,7 +36,7 @@ const DENY = [
   /^netlify\//, /^netlify\.toml$/, /^public\/_headers$/, /^public\/_redirects$/, /^public\/sw\.js$/, /^\.claude\//, /^\.github\//,
   /^package(-lock)?\.json$/, /^pnpm-lock\.yaml$/, /^vite\.config\./, /^tsconfig[^/]*\.json$/, /(^|\/)\.env/, /\.pem$/, /\.key$/,
   /^console\//, /^src\/console\//, /^src\/pwa\//,                          // the console's own UI; install/update code
-  /^src\/auth\//, /^public\/auth\//, /^supabase\//, /^src\/types\/auth\.ts$/, // sign-in code and pages, RLS, the guard's contract (D-007)
+  /^src\/auth\//, /^auth\//, /^public\/auth\//, /^supabase\//, /^src\/types\/auth\.ts$/, // sign-in code, the /auth/ landing (Vite entry auth/index.html) and pages, RLS, the guard's contract (D-007)
   /^docs\/decisions\.md$/, /^docs\/security\//, /^tests\/security\//,        // the rules and the tests that enforce them
 ];
 export function checkPath(p: string): string | null {

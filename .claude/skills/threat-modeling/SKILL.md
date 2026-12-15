@@ -13,9 +13,9 @@ Claude API key, GitHub PAT (write to `main`), the lead's account and Supabase se
 ## Main threats → controls
 | Threat | Control |
 |---|---|
-| Stranger or ordinary signed-up user uses the console | Supabase token and `super_admin` role checked on every `/api/*` (401/403), fail closed (503), Supabase Auth rate limits (D-007, Proposed) |
+| Stranger or ordinary signed-up user uses the console | Supabase token and `super_admin` role checked on every `/api/*` (401/403), fail closed (503), Supabase Auth rate limits (D-007, Accepted 2026-12-14) |
 | Role escalation | role only in `public.profiles`, no client write, never read from metadata or claims; RLS tests |
-| Forged token / secret key exists | JWKS + `alg`/`iss`/`aud`/`role` checks; no secret key anywhere, fail-closed env guard, `dist/` scan |
+| Forged token / secret key exists | JWKS + ES256 `alg`/`iss`/`aud`/`role`/`sub`/real `session_id` checks; no secret key anywhere, fail-closed env guard, `dist/` scan |
 | Token theft or replay | strict CSP, no HTML sinks; 900 s expiry; re-auth, `getUser()` and diff hash at Approve |
 | Open redirect on sign-in | exactly two Redirect URLs, no wildcard, PKCE, `safeNext` |
 | Approved agent code on the console's origin | narrowed allow-list, review; own origin for the console recommended (TH-11) |

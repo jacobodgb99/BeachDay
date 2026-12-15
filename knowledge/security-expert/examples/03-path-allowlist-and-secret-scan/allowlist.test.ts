@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkPath, validateProposal, redFlags } from "./allowlist.ts";
-import { scan } from "./scan-dist.ts";
+import { scan, forbiddenEnv } from "./scan-dist.ts";
 import { importViolations } from "./check-imports.ts";
 
 // Clearly fake JWTs: header {"alg":"HS256","typ":"JWT"}, payload role service_role / anon, junk signature.
@@ -23,7 +23,7 @@ test("bypass attempts from docs/05 §1.2 are rejected", () => {
 
 test("narrowed list (console rules §3): console, auth, PWA, migrations and the rules themselves are denied", () => {
   const denied = ["console/index.html", "console/app.js", "src/console/approve.ts", "src/pwa/register.ts", "src/auth/client.ts",
-    "src/auth/callback.ts", "public/auth/callback/index.html", "supabase/migrations/0001_profiles.sql", "src/types/auth.ts",
+    "src/auth/callback.ts", "auth/index.html", "auth/confirm/index.html", "public/auth/callback/index.html", "supabase/migrations/0001_profiles.sql", "src/types/auth.ts",
     "docs/decisions.md", "docs/security/console-rules.md", "docs/security/threat-model.md", "tests/security/allowlist.spec.ts"];
   for (const p of denied) assert.match(checkPath(p) ?? "", /^denied: /, p);
 });
@@ -83,6 +83,27 @@ test("dist scan: env values, key prefixes, sb_secret_ and service_role JWTs fail
     // Any VITE_* other than the public pair fails the build, even if nothing leaked yet (Vite embeds every VITE_* value).
     const extra = scan(dir, { ...env, VITE_GITHUB_TOKEN: "fake-token-value-here", VITE_MAP_KEY: "x" });
     assert.deepEqual(extra.map(h => h.split(" (")[0]), ["env: unexpected VITE_ variable VITE_GITHUB_TOKEN", "env: unexpected VITE_ variable VITE_MAP_KEY"]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("canonical forbidden-secret rule (console rules §6.1): names fail even when empty, values by substring; public pair passes", () => {
+  const SR = SERVICE_ROLE_JWT;
+  const bad = { SUPABASE_SECRET_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "", SUPABASE_SERVICE_KEY: "", SUPABASE_JWT_SECRET: "",
+    SERVICE_ROLE_KEY: "", MY_SERVICE_ROLE: "", SERVICE_KEY: "", VITE_SUPABASE_SERVICE_ROLE_KEY: "", NEXT_PUBLIC_SUPABASE_JWT: "", supabase_secret: "",
+    INNOCENT_NAME: `"sb_secret_EXAMPLEnotreal1234"`, OTHER: `Bearer ${SR}` };
+  assert.deepEqual(forbiddenEnv(bad).sort(), Object.keys(bad).sort());
+  const ok = { VITE_SUPABASE_URL: "https://exampleref.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_EXAMPLEnotreal1234",
+    ANTHROPIC_API_KEY: "sk-ant-fake", GITHUB_TOKEN: "x", JOB_HMAC_KEY: "y", CONSOLE_COMMITS_ENABLED: "false", LEGACY_ANON: ANON_JWT,
+    SERVICES_URL: "x", SUPABASE_URL: "https://exampleref.supabase.co" };
+  assert.deepEqual(forbiddenEnv(ok), []);
+  // The build fails on them too, and on a publishable key with the wrong prefix. Names only, never values.
+  const dir = mkdtempSync(join(tmpdir(), "dist-"));
+  try {
+    writeFileSync(join(dir, "index.html"), "<h1>Beach Day</h1>");
+    assert.deepEqual(scan(dir, ok), []);
+    const hits = scan(dir, { ...ok, SUPABASE_SERVICE_KEY: "", VITE_SUPABASE_PUBLISHABLE_KEY: ANON_JWT });
+    assert.deepEqual(hits, ["env: forbidden variable SUPABASE_SERVICE_KEY (console rules §6.1)",
+      "env: VITE_SUPABASE_PUBLISHABLE_KEY does not start with sb_publishable_"]);
   } finally { rmSync(dir, { recursive: true }); }
 });
 

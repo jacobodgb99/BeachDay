@@ -1,7 +1,7 @@
 // netlify/functions/_lib/allowlist.ts: paths agents may change (docs/security/console-rules.md §3, docs/04-agent-console.md §5.4).
 // Checked at proposal time AND again at approve time (OWASP LLM cheat sheet: "enforce permissions at the tool boundary";
 // "Re-check authorization for every action at execution time").
-// Supabase Auth (D-007, Proposed): the DENY list also covers the auth code, the auth pages, the migrations and the security docs.
+// Supabase Auth (D-007, Accepted 2026-12-14): the DENY list also covers the auth code, the auth pages, the migrations and the security docs.
 import { posix } from "node:path";
 
 export const ALLOW = ["src/**", "public/**", "index.html", "tests/**", "docs/**", "README.md"];
@@ -14,8 +14,9 @@ export const DENY = [
   "console/**", "src/console/**",
   // install and update code: a bad service worker persists on users' phones
   "src/pwa/**",
-  // sign-in code and pages, which hold tokens, PKCE verifiers and one-time codes (D-007, Proposed)
-  "src/auth/**", "public/auth/**", "supabase/**",
+  // sign-in code and pages, which hold tokens, PKCE verifiers and one-time codes (D-007). auth/** is the Vite entry for the
+  // /auth/ pages (auth/index.html); public/auth/** is any static file served under /auth/ (review D5)
+  "src/auth/**", "auth/**", "public/auth/**", "supabase/**",
   // the guard's contract: type-only for Functions, but loosening it would weaken compile-time checks on the guard
   "src/types/auth.ts",
   // the rules themselves

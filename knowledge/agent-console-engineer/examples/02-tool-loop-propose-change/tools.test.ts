@@ -50,10 +50,12 @@ test("manual tool loop: results first, is_error on a denied path, proposal store
 test("path policy", () => {
   for (const bad of ["../etc/passwd", "/abs", "src\\x", "src/../netlify.toml", ".github/workflows/a.yml", "package.json", "public/sw.js", "public/_headers", "netlify.toml", "a.env", "src/.env.local",
     // narrowed list (docs/security/console-rules.md §3)
-    "console/index.html", "src/console/app.ts", "src/pwa/register.ts", "src/auth/client.ts", "public/auth/callback.html",
+    "console/index.html", "src/console/app.ts", "src/pwa/register.ts", "src/auth/client.ts", "auth/index.html", "public/auth/callback.html",
     "supabase/migrations/1.sql", "src/types/auth.ts", "docs/decisions.md", "docs/security/threat-model.md",
     "tests/security/approve.test.ts", "src/./x.ts", "src//x.ts", "C:/x", "vite.config.ts", "tsconfig.app.json"])
     assert.notEqual(checkPath(bad), null, bad);
+  // auth/** is denied explicitly (review D5), not just missing from ALLOW, so a wider ALLOW can't open it
+  assert.match(checkPath("auth/index.html") ?? "", /^path not allowed/);
   for (const ok of ["src/score/score.ts", "public/data/beaches.json", "docs/x.md", "index.html", "tests/score.test.ts", "src/types/beach.ts"]) assert.equal(checkPath(ok), null, ok);
 });
 

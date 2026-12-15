@@ -21,7 +21,7 @@ Owner: agent-console-engineer. Shared by: netlify-engineer, software-architect.
 4. The UI polls `GET /api/jobs/{id}` every 2–3 s with a **strong-consistency** read.
 
 ## Blobs
-`getStore({ name, consistency: "strong" })` for jobs, proposals, counters, audit (there is no `sessions` store once Supabase Auth replaces the password gate, D-007 Proposed). Use `onlyIfNew` / `onlyIfMatch` for races (double approve, double claim).
+`getStore({ name, consistency: "strong" })` for jobs, proposals, counters, audit (there is no `sessions` store once Supabase Auth replaces the password gate, D-007, Accepted 2026-12-14). Use `onlyIfNew` / `onlyIfMatch` for races (double approve, double claim).
 
 ## Rate-limit rules (Free: 2)
 Rule 1 on `chat.mts` (`/api/chat`), rule 2 on `proposals.mts` (`/api/proposals/*`, including Approve). `jobs.mts` and `agents.mts` use Blobs counters keyed by the verified user id. `/api/session` no longer exists. Sign-in limits belong to Supabase. Source of truth: `docs/security/console-rules.md` §8.

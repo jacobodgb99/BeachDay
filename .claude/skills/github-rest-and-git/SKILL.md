@@ -19,7 +19,7 @@ Fine-grained PAT, **only the BeachDay repo**, **Contents: Read and write**, no W
 Message: `agent(<name>): <summary>` + `Proposal: <id>` + `Approved-via: Beach Day Agent Console`. No `[skip ci]` on app changes.
 
 ## Guards
-Only when `context.deploy.context === "production"` and `CONSOLE_COMMITS_ENABLED === "true"`; only for a verified `super_admin` with a recent sign-in (D-007, Proposed) and a matching diff hash; only after re-validating the allow-list and secret scan; only for a `pending` proposal claimed with an ETag write.
+Only when `context.deploy.context === "production"` and `CONSOLE_COMMITS_ENABLED === "true"`; only for a verified `super_admin` with a recent sign-in (D-007, Accepted 2026-12-14) and a matching diff hash; only after re-validating the allow-list and secret scan; only for a `pending` proposal. Order (review D4): strong read of the proposal (keep its ETag), diff hash, re-validation, then the ETag-conditional claim to `approving` (412 gives `409 not_pending`). A refusal before the claim writes nothing to the proposal (it stays `pending`; an audit entry is written); `failed` is only for errors after the claim.
 
 ## Rate limits
 Mutating requests **serially**, ~1 s apart; honour `retry-after`; secondary limits ≈ 80 content-creating requests/min.

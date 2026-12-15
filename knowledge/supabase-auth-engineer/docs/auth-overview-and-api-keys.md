@@ -5,7 +5,7 @@ Sources (fetched 2026-12-11, markdown versions of the pages):
 - API keys (the old `/docs/guides/api/api-keys` address redirects here): <https://supabase.com/docs/guides/getting-started/api-keys>
 - JWT signing keys: <https://supabase.com/docs/guides/auth/signing-keys>
 
-Lines starting "Beach Day:" apply a source to this project; they are not quotes. Status of the design: Supabase Auth is the **proposed** replacement for the console password gate in D-007, which is **not accepted** (see `docs/decisions.md`).
+Lines starting "Beach Day:" apply a source to this project; they are not quotes. Status of the design: Supabase Auth replaces the console password gate under D-007, **Accepted 2026-12-14** (see `docs/decisions.md`). The lead's questions on MFA, a separate console origin, sign-up on or off and password length stay open.
 
 ## What Supabase Auth is (quotes)
 - "Supabase Auth uses JSON Web Tokens (JWTs) for authentication." "Auth integrates with Supabase's database features, making it easy to use Row Level Security (RLS) for authorization."
@@ -30,7 +30,7 @@ Beach Day: authentication is Supabase's job. Authorization (who may open the Age
 - "Send publishable and secret keys on the `apikey` header, not on `Authorization: Bearer`." The user's access token goes in `Authorization: Bearer`.
 - Where a secret key must never appear: "A web page, a public document, source code, or a bundled mobile, desktop, or CLI package." and "A browser, even on `localhost`."
 
-Beach Day rules that follow (D-007 proposal, plan §3):
+Beach Day rules that follow (D-007, Accepted; plan §3):
 1. The only Supabase values in the project are `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Both are public by design. Functions read the same two values.
 2. No secret key, no `service_role` key, no JWT secret exists anywhere (Netlify env, code, CI). Functions fail closed if one is present (`examples/02-function-guard-jwt`). The `dist/` scan fails on `sb_secret_` and on JWTs with `"role":"service_role"` (Ward's example 03).
 3. The lead disables the legacy `anon` and `service_role` keys in the dashboard after creating the publishable key, so a legacy `service_role` JWT does not exist to leak. Supabase's own caution: the legacy keys "had 10-year expiry duration".
