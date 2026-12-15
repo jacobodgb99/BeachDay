@@ -2,7 +2,7 @@
   <!-- Beach Day interface icons (our own drawings in the SF-Symbols style: 24 grid, rounded caps and joins, no fill).
        Owner: Sable. Source of truth is this file; Remy copies it to src/ui/assets/icons.svg (Vite serves it from /assets/).
        No stroke or fill attributes on purpose: the host `.icon` class in src/ui/tokens.css sets stroke: currentColor,
-       stroke-width: var(icon-stroke token) (2, or 2.5 in increased-contrast and sunlight modes), fill: none.
+       stroke-width from the icon-stroke token (2, or 2.5 in increased-contrast and sunlight modes), fill: none.
        Use: <svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#i-check"/></svg> and give the control a text label.
        Paths are hand-drawn and have not been rendered by Sable (no shell this session): screenshot the set once (Tess or Remy). -->
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
