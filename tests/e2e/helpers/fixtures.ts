@@ -2,6 +2,7 @@
 //   - a catch-all that ABORTS and RECORDS any off-origin request nobody mocked (`blocked`), so a forgotten real call fails loudly;
 //   - Netlify's redirects and headers emulated (CSP enforced, `emulation.cspViolations`);
 //   - Open-Meteo, Supabase and our /api/* console Functions answered from mocks (`openMeteo`, `supabase`, `consoleApi`);
+//   - a remembered beach (option `beachId`, default south-beach; `test.use({ beachId: null })` is a first run, which shows the picker);
 //   - the page clock pinned to 09:00 in Miami on the first day of the forecast data.
 // At the end of every test: no blocked request, no CSP violation, no unmocked /api route. A test that provokes one on purpose clears it.
 import { test as base, expect } from "@playwright/test";
@@ -16,9 +17,15 @@ export interface Fixtures {
   openMeteo: OpenMeteoMock;
   supabase: SupabaseMock;
   consoleApi: ConsoleApiMock;
+  /** The beach remembered from an earlier visit (localStorage["beachday.beachId"]); null = a first run, which shows the picker. */
+  beachId: string | null;
 }
 
+/** localStorage key of the remembered beach (src/ui/forecast/store.ts KEYS.beach). */
+export const BEACH_KEY = "beachday.beachId";
+
 export const test = base.extend<Fixtures>({
+  beachId: ["south-beach", { option: true }],
   blocked: async ({ context, baseURL }, use) => {
     const blocked: string[] = [];
     // Registered first = matched last: anything not routed below and not our origin is aborted and recorded.
@@ -50,8 +57,14 @@ export const test = base.extend<Fixtures>({
     await use(api);
     expect(api.unmocked, "/api/* requests nobody mocked").toEqual([]);
   },
-  page: async ({ page, consoleApi, openMeteo }, use) => {
+  page: async ({ page, context, consoleApi, openMeteo, beachId }, use) => {
     void consoleApi;
+    // Seed the remembered beach only when none is stored, so a beach the person picks in the test survives a reload.
+    if (beachId) {
+      await context.addInitScript(([key, id]) => {
+        try { if (localStorage.getItem(key!) === null) localStorage.setItem(key!, id!); } catch { /* storage blocked: first run */ }
+      }, [BEACH_KEY, beachId]);
+    }
     await page.clock.setFixedTime(openMeteo.now);
     await use(page);
   },

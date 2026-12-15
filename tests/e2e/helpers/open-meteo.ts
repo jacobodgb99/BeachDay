@@ -113,14 +113,15 @@ function hourly(scenario: Scenario, days: number, base: string): Json {
   return { time, ...v };
 }
 
-function syntheticForecast(lat: number, lon: number, scenario: Scenario, base: string): Json {
+export function syntheticForecast(lat: number, lon: number, scenario: Scenario, base: string): Json {
   const days = Array.from({ length: DAYS }, (_, i) => addDays(base, i));
   return {
     latitude: lat, longitude: lon, generationtime_ms: 0.5, utc_offset_seconds: -18000, timezone: "America/New_York", timezone_abbreviation: "EST",
     elevation: 2,
-    hourly_units: { temperature_2m: "°F", wind_speed_10m: "mp/h", precipitation: "inch" },
+    // Open-Meteo's real unit strings (the app rejects a response whose units it does not expect).
+    hourly_units: { time: "iso8601", temperature_2m: "°F", apparent_temperature: "°F", precipitation_probability: "%", precipitation: "inch", weather_code: "wmo code", cloud_cover: "%", wind_speed_10m: "mp/h", wind_gusts_10m: "mp/h", wind_direction_10m: "°", uv_index: "", is_day: "" },
     hourly: hourly(scenario, DAYS, base),
-    daily_units: { time: "iso8601" },
+    daily_units: { time: "iso8601", sunrise: "iso8601", sunset: "iso8601", uv_index_max: "", temperature_2m_max: "°F", precipitation_probability_max: "%", weather_code: "wmo code" },
     daily: {
       time: days,
       sunrise: days.map((d) => `${d}T07:03`),
@@ -133,13 +134,13 @@ function syntheticForecast(lat: number, lon: number, scenario: Scenario, base: s
   };
 }
 
-function syntheticMarine(lat: number, lon: number, scenario: Scenario, base: string): Json {
+export function syntheticMarine(lat: number, lon: number, scenario: Scenario, base: string): Json {
   const n = DAYS * 24;
   const fill = (x: number | null) => Array.from({ length: n }, () => x);
   const missing = scenario === "marineNull";
   return {
     latitude: lat, longitude: lon, generationtime_ms: 0.3, utc_offset_seconds: -18000, timezone: "America/New_York", timezone_abbreviation: "EST",
-    hourly_units: { wave_height: "ft", sea_surface_temperature: "°F" },
+    hourly_units: { time: "iso8601", wave_height: "ft", swell_wave_height: "ft", wave_period: "s", sea_surface_temperature: "°F" },
     hourly: {
       time: hourly("normal", DAYS, base).time,
       wave_height: fill(missing ? null : 1.5),

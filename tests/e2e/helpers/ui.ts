@@ -8,22 +8,23 @@ import { ANA, LEAD, STORAGE_KEY, type SupabaseMock, type User } from "./supabase
 
 export { ANA, LEAD, STORAGE_KEY };
 
-/** The beach picker is a native <select> or a combobox/button that opens a list (doc 05 section 2, "Forms"). */
-export async function pickBeach(page: Page, name: string | RegExp): Promise<void> {
-  const select = page.getByRole("combobox", { name: /beach/i });
-  if (await select.count()) {
-    const tag = await select.first().evaluate((el) => el.tagName);
-    if (tag === "SELECT") return void (await select.first().selectOption({ label: String(name) }).catch(() => select.first().selectOption({ index: 1 })));
-    await select.first().click();
-  } else {
-    await page.getByRole("button", { name: /beach/i }).first().click();
-  }
-  await page.getByRole("option", { name }).or(page.getByRole("button", { name })).or(page.getByRole("link", { name })).first().click();
+/** The beach picker is the native <select id="beach"> labelled "Pick your beach" (beach.pick.title); options are the beach names. */
+export const beachPicker = (page: Page): Locator => page.getByLabel(c("beach.pick.title"), { exact: true });
+
+export async function pickBeach(page: Page, name: string): Promise<void> {
+  await beachPicker(page).selectOption({ label: name });
 }
+
+/** The score card heading: aria-label "Great, score 86 of 100" (score.a11y). */
+export const scoreHeading = (page: Page): Locator => page.getByRole("heading", { level: 2, name: /^(Great|Good|Fair|Poor), score \d{1,3} of 100$/ });
+
+/** One chip per day in the day strip: aria-pressed buttons named by days.row.a11y ("Friday: Good, score 71 of 100, best 10 am to 3 pm"). */
+export const dayChips = (page: Page): Locator => page.getByRole("button", { name: /: (Great|Good|Fair|Poor), score \d{1,3} of 100|: no score for this day/ });
 
 /** The score as the person gets it: label, number out of 100. Wren's deck: "{verdict}, score {score} of 100". */
 export const scoreRegion = (page: Page): Locator => page.getByRole("main");
-export const SCORE_LABEL = /\b(Great|Good|Fair|Poor)\b/;
+// No \b: the card text is "74/ 100GoodBest 2 pm" once flattened, and a word boundary needs a non-word neighbour.
+export const SCORE_LABEL = /(Great|Good|Fair|Poor)/;
 
 export const accountButton = (page: Page): Locator => page.getByRole("button", { name: c("auth.account.button"), exact: true });
 

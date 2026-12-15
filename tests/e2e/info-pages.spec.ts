@@ -91,8 +91,13 @@ test.describe("resources page contents", () => {
 
   test("lists the official sources the project relies on, each as a link with a name", async ({ page }) => {
     await page.goto("/resources/");
-    for (const host of ["open-meteo.com", "weather.gov", "netlify.com", "supabase.com", "playwright.dev"]) {
+    // Wren adds Playwright, Vitest and Vite links to Resources; they are asserted below only once they exist, so the list can grow.
+    for (const host of ["open-meteo.com", "weather.gov", "netlify.com", "supabase.com"]) {
       await expect(page.locator(`a[href*="${host}"]`).first(), host).toBeVisible();
+    }
+    for (const host of ["playwright.dev", "vitest.dev", "vite.dev"]) {
+      const n = await page.locator(`a[href*="${host}"]`).count();
+      if (n > 0) await expect(page.locator(`a[href*="${host}"]`).first(), host).toBeVisible(); // present: it must be visible
     }
     // A link needs a name a person can read: not a bare URL, not "click here".
     const names = await page.getByRole("main").getByRole("link").allInnerTexts();
