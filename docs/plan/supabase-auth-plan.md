@@ -11,10 +11,10 @@ The lead's request: users register and sign in with email and password (sign up,
 Done when:
 - [x] `supabase-auth-engineer` exists, with its own skills, a knowledge folder (sourced notes plus examples that run) and a row in `docs/agent-brains.md`. The validator reports 0 errors for 13 agents.
 - [x] D-007 (and any amendment notes) is drafted in `docs/decisions.md` with status **Proposed** and sources. Only the lead accepts it. **The lead accepted D-007 on 2026-12-14.**
-- [ ] Docs 03, 04, 05, README, the roster, CLAUDE.md, `docs/security/**`, `docs/design/ux/**` and the skills describe Supabase Auth consistently. The old password gate is gone or marked as superseded.
-- [ ] `bash knowledge/run-all-examples.sh` passes in full (baseline 35/35), plus the new examples.
-- [ ] The security review (T11) gives a go, and every finding is closed.
-- [ ] One docs-only commit series with `[skip netlify]` is pushed to `main` and to the working branch. No production deploy and no credits spent (D-004).
+- [x] Docs 03, 04, 05, README, the roster, CLAUDE.md, `docs/security/**`, `docs/design/ux/**` and the skills describe Supabase Auth consistently. The old password gate is gone or marked as superseded.
+- [x] `bash knowledge/run-all-examples.sh` passes in full (baseline 35/35), plus the new examples: 52 passed, 0 failed on 2026-12-15.
+- [x] The security review (T11) gives a go, and every finding is closed: F-01..F-14 closed on 2026-12-15 (review §5, §6). The migration may run on a throwaway project for live checks 1–6; the real project waits for Ward's go.
+- [x] One docs-only commit series with `[skip netlify]` is pushed to `main` and to the working branch. No production deploy and no credits spent (D-004).
 
 ## 2. Ownership decisions (made by the orchestrator; Kit records them in T1)
 
@@ -72,7 +72,7 @@ Already recorded in the repo: `CONSOLE_COMMITS_ENABLED`, the production-only App
 | 2 | T9: Netlify knowledge (env, CSP, rate limits, secret-key guard); review docs/03 §5 and §7 | netlify-engineer (Penny) | done |
 | 3 | T10: update existing skills and CLAUDE.md rules; apply runner and README lines | meta-agent-builder (Kit) | done |
 | 3 | T11: security review of T1–T9 | security-expert (Ward) | done |
-| 4 | T12: close the board, final checks, commit and push | orchestrator, then the main session | in progress |
+| 4 | T12: close the board, final checks, commit and push | orchestrator, then the main session | done |
 
 Fix-ups from T9 and T11 go back to the file owner as an extra round inside wave 3 or 4. Sable (visual spec of the auth forms) and the build itself are deferred to the build phase (§6).
 

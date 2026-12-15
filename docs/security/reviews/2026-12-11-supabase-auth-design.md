@@ -8,7 +8,7 @@
 
 | Gate | Verdict |
 |---|---|
-| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO** (re-check 2026-12-15, §5). F-01..F-12 are closed. No blocker. F-13 (§6) is closed. F-14 (§6) is open against the migration, but it is a build-phase file that nobody applies until it is fixed and re-reviewed (§4.1). |
+| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO** (re-check 2026-12-15, §5). F-01..F-12 are closed. No blocker. The migration's findings F-13 and F-14 (§6) are closed. It may go on a throwaway project for live checks 1–6, not the real project yet (§4.1, §6). |
 | **Build phase** (start writing `supabase/`, `_lib/supabase-auth.ts`, `_lib/auth.ts`, `src/auth/**`) | **Conditional.** See §4.1. |
 | **Commit path** (`CONSOLE_COMMITS_ENABLED="true"` for the first time) | **NO-GO until** the [console rules §11](../console-rules.md) preconditions hold. TH-03 and TH-11 stay **High** until the lead records L2 and L3. See §4.2. |
 
@@ -67,7 +67,7 @@ Format: severity · file:line · risk → fix. No blocker.
 1. The lead accepts D-007 (L1). **Met on 2026-12-14.**
 2. §3 is closed, and D1–D9 are reflected in the owning docs.
 3. Build reviews by Ward, each before merge:
-   - the `supabase/` migration (with the PGlite and pgTAP tests). Reviewed in §6: F-13 closed, F-14 open. F-14 must be closed and live checks 1–6 run on a throwaway project before it is applied to the real project;
+   - the `supabase/` migration (with the PGlite and pgTAP tests). Reviewed in §6: F-13 and F-14 closed. Live checks 1–6 must run on a throwaway project, with results recorded in §6, before it is applied to the real project;
    - `_lib/supabase-auth.ts` (with the canonical env guard, D6's order and the named constants);
    - `_lib/auth.ts`;
    - `_lib/allowlist.ts` (with `auth/**`);
@@ -140,15 +140,17 @@ What holds up:
 |---|---|---|---|
 | F-14 | Medium | `supabase/migrations/20261214202923_profiles.sql`, step 6 (Juno) | Same class as F-13, found while re-checking it. The self-check confirms **our** trigger but not that it is the **only** one. I added a starter-template-style trigger `zz_tpl_role` (after insert on `auth.users`, `security definer`, `update public.profiles set role = raw_user_meta_data->>'role'`) before the migration. The migration **applied**, and a sign-up with metadata `{"role":"super_admin"}` ended as **`super_admin`**: triggers fire in name order, so it runs after ours and overwrites the role (TH-05). → In the self-check, abort unless the only non-internal trigger on `auth.users` is `on_auth_user_created` (`select count(*) from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal` = 1), and unless `public.profiles` has no triggers of its own. Add the case to `precheck.test.ts`. If hosted Supabase turns out to have its own triggers on `auth.users` (live check 6), allow-list those by name instead of counting. |
 
+**F-14 re-check (2026-12-15): Closed.** Step 6 now aborts if `auth.users` has any non-internal trigger other than `on_auth_user_created`, if `public.profiles` has any user trigger, or if it has any rewrite rule. Each message names what it found and gives the query to inspect it. My probes, each **aborting** the migration: the metadata-copying `zz_tpl_role` trigger (the sign-up escalation above can no longer happen), a `BEFORE INSERT` trigger on `profiles` forcing `super_admin`, a rewrite rule on `profiles` (it aborts at the backfill's `ON CONFLICT`, before the rule check, which is still an abort), plus the three F-13 cases. Harness: `rls.test.ts` 17/17, applied twice 17/17, broken policy 13 pass / 4 fail (must fail), `precheck.test.ts` 14/14. If hosted Supabase puts its own triggers on `auth.users`, the migration aborts safely and names them (live check 6), and I review any allow-list by name.
+
 **To verify on a throwaway Supabase project before the real one** (the shim is not hosted Supabase):
 1. `supabase db push` succeeds, then pgTAP AUTH-RLS-01..16 pass against it.
 2. Table owner and function owner are the same role: `select tableowner from pg_tables where schemaname = 'public' and tablename = 'profiles'` and `select proowner::regrole from pg_proc where proname = 'handle_new_user'`. Then one real email sign-up and one Google sign-up each create a `user` row, with no "Database error saving new user".
 3. For the record (FORCE stays off either way): `select rolbypassrls from pg_roles where rolname = 'postgres'`.
 4. Over the Data API: `GET /rest/v1/profiles` with only the publishable key returns no rows or 401; with a user's token, only that user's row; `PATCH` of `role` with a user's token is refused.
 5. The lead's promotion in the SQL editor works, and `select … where role = 'super_admin'` returns exactly one row.
-6. Triggers on `auth.users` on a fresh hosted project: `select tgname, tgfoid::regproc from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal` lists only `on_auth_user_created` after the migration (input for F-14's check).
+6. **Triggers and rules on `auth.users` and `public.profiles`**, before and after the migration: `select tgrelid::regclass, tgname, tgfoid::regprocedure, tgenabled from pg_trigger where tgrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and not tgisinternal` lists only `on_auth_user_created` on `auth.users` after the migration, and nothing on `profiles`. `select schemaname, tablename, rulename from pg_rules where (schemaname, tablename) in (('auth', 'users'), ('public', 'profiles'))` returns no rows. If the fresh hosted project already has a trigger on `auth.users`, the migration aborts by design: record its name and definition here for my review, don't drop or allow-list it on your own.
 
-Verdict on the migration: **not to be applied until F-14 is fixed** and I re-review it (F-13 is closed). Then live checks 1–6 run on a throwaway project before the real one. This does not hold up the design-phase push.
+Verdict on the migration (2026-12-15): **F-13 and F-14 are closed. GO to apply it on a throwaway Supabase project** and run live checks 1–6 there. **Not yet on the real project:** that waits for the live-check results recorded here and my go. This does not hold up the design-phase push.
 
 ## Sources
 - Repo: [`threat-model.md`](../threat-model.md), [`console-rules.md`](../console-rules.md), `knowledge/security-expert/docs/supabase-auth-server-facts.md` (redirect matching, `GET /user` session check, `amr`), [`architecture/auth.md`](../../architecture/auth.md).
