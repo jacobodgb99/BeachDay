@@ -26,6 +26,8 @@ No new server: Supabase is a hosted service like Open-Meteo, GitHub and the Clau
 
 Shared types, build-phase home `src/types/auth.ts` (architect-owned). Functions import them with `import type` only. Type-checked on 2026-12-11 with TypeScript 7.0.2 and the strict baseline from `knowledge/software-architect/docs/typescript-strictness.md`. A must-fail file (status `418`, role `"admin"`, reading `caller` from a failure) gave exactly three errors. Re-checked on 2026-12-14 after adding `mfa_required` (Ward's new code): the contract compiles, the same three errors, and `"mfa_required"` is accepted as an `AuthFailureCode`. Re-checked on 2026-12-15 after adding `GateFailureCode`, `ApproveGuardOptions` and the two guard signatures (D6): the block compiles with a caller file, and a must-fail file gave exactly six errors (the three above, `requireSuperAdmin(req, "approve")` without `{ deployContext }`, `"standard"` with it, and `"forbidden"` as a gate code).
 
+**Built 2026-12-15 as `src/types/auth.ts`.** The two `declare function` lines below are written there as the function types `VerifyAccessToken` and `RequireSuperAdmin` (an overloaded call signature), because Functions import only types from `src/**`: a declared value would type-check and then be missing at runtime. Implement as `export const verifyAccessToken: VerifyAccessToken = …` and `export const requireSuperAdmin: RequireSuperAdmin = …`. Everything else is unchanged. A must-fail file still fails on a missing `{ deployContext }`, status `418` and reading `caller` from a failure. The `/api` codes outside the auth contract are in `src/types/console.ts`.
+
 ```ts
 /** The only two roles. Stored in public.profiles.role, never in a token or user_metadata. */
 export type Role = "user" | "super_admin";

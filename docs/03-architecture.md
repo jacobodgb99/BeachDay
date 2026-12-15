@@ -14,28 +14,38 @@
    - A Supabase **secret** or `service_role` key is never set anywhere (D-007).
 5. **Framework-light.** Vite + TypeScript with no UI framework (or a tiny one such as Preact) keeps the bundle small for phones and makes a later Capacitor wrap trivial. A heavy SSR framework isn't needed.
 
-## 2. Repository layout (proposal)
+## 2. Repository layout (build, 2026-12-15)
+
+Owners in brackets ([build plan](plan/build-plan.md) §2, [roster](expert-roster.md)). Every `*/index.html` at the root is a Vite entry; the header or footer of every page links the three info pages.
 
 ```text
 /
-├─ netlify.toml
-├─ package.json            # vite, typescript, vitest, playwright, @axe-core/playwright, @netlify/functions, @netlify/blobs, @anthropic-ai/sdk
-├─ index.html              # app shell (forecast UI)
-├─ console/index.html      # Agent Console UI (separate entry, gated)
+├─ netlify.toml            # [Penny]
+├─ package.json            # [Penny] vite, typescript, vitest, playwright, @axe-core/playwright, @netlify/functions, @netlify/blobs, @anthropic-ai/sdk, @supabase/supabase-js, jose
+├─ vite.config.ts, tsconfig*.json   # [Penny] multi-page build; browser, Functions and Node configs
+├─ vitest.config.ts, playwright.config.ts   # [Tess]
+├─ index.html              # forecast app shell [Remy]
+├─ how-it-works/index.html # /how-it-works/: how the score works, data sources, attribution [Remy; copy Wren]
+├─ resources/index.html    # /resources/: every link the project relies on [Remy; copy Wren]
+├─ guide/index.html        # /guide/: step-by-step setup and deploy guide [Remy; copy Wren]
+├─ console/index.html      # Agent Console UI (separate entry, gated) [Otto]
 ├─ auth/index.html         # auth landing: one Vite entry for /auth/callback and /auth/confirm (logic in src/auth/; D-007)
 ├─ public/
-│  ├─ manifest.webmanifest
-│  ├─ sw.js
-│  ├─ _headers             # security headers, cache rules
-│  ├─ icons/…
-│  └─ data/beaches.json
+│  ├─ manifest.webmanifest, sw.js, icons/…   # [Pip]
+│  ├─ offline.html         # static offline fallback (no inline script or style) [Pip]
+│  ├─ _headers             # security headers, cache rules (template rendered at build) [Penny]
+│  └─ data/beaches.json    # [Isobel]
+├─ scripts/                # [Penny] build steps: env check, render _headers, version.json, dist/ secret scan
 ├─ src/
-│  ├─ api/openMeteo.ts     # URL builders + fetch + normalisation (imperial units)
-│  ├─ score/score.ts       # pure scoring (doc 01 §4)
-│  ├─ types/               # shared contracts (architect), e.g. auth.ts (VerifiedCaller, AuthResult, JobIdentity)
-│  ├─ auth/…               # Supabase browser client, sign-in/up/out, OAuth, reset; SIGN_UP_OPEN flag (UX only); no rendering (D-007)
-│  ├─ ui/…                 # views: beach picker, today card, 5-day strip, hourly chart, details, auth screens
-│  └─ console/…            # Agent Console front-end
+│  ├─ types/               # shared contracts, types only [Ellis]: auth.ts (guard contract, auth.md §2),
+│  │                       #   console.ts (/api shapes, error codes, chat SSE events), forecast.ts (Beach, HourlyPoint, DayScore)
+│  ├─ api/                 # Open-Meteo URL builders, fetch, normalisation to forecast.ts types (imperial units) [Isobel]
+│  ├─ score/               # pure scoring (doc 01 §4) → DayScore [Isobel]
+│  ├─ copy/                # copy decks bundled into the UI: score wording, advisories, error-code messages [Wren]
+│  ├─ auth/…               # Supabase browser client, sign-in/up/out, OAuth, reset; no rendering (D-007) [Juno]
+│  ├─ pwa/                 # SW registration, install and update prompts [Pip]
+│  ├─ ui/…                 # forecast views and tokens.css [Remy, Sable]; ui/pages/ info pages, ui/auth/ sign-in screens [Remy]
+│  └─ console/…            # Agent Console front-end, talks only to /api/* [Otto]
 ├─ netlify/functions/      # server code (outside the publish dir, as Netlify recommends)
 │  ├─ agents.mts           # GET  /api/agents
 │  ├─ chat.mts             # POST /api/chat (streaming); platform rate-limit rule 1
@@ -50,6 +60,8 @@
 ```
 
 There is no `session.mts`: sign-in moves to Supabase, so `/api/session` goes away ([D-007](decisions.md)). The auth pages `/auth/callback` (Google PKCE return only) and `/auth/confirm` (every email link: sign-up confirmation and the password-recovery landing) are static front-end routes, not Functions; these two are the only auth routes ([auth.md](architecture/auth.md) §7). Both are served from the one Vite entry `auth/index.html` at the repo root (built to `dist/auth/index.html`); nothing lives in `public/auth/`, because any file there would be served under `/auth/` and receive `?code=` or `token_hash`. Functions import only **types** from `src/**`.
+
+Module rules: `api` and `score` import nothing from `ui` and touch no DOM; the score returns structured reasons and advisories (`src/types/forecast.ts`), and `src/copy` words them, so the D-002 wording rules live in one place. `src/types/` holds types only, plus `as const` code lists (`API_ERROR_STATUS`).
 
 ## 3. Request flow
 
