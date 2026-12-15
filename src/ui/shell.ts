@@ -4,7 +4,7 @@
 //
 // API
 //   mountShell(options?): Shell         builds the whole <body>; call once from the page's entry script, then fill `shell.main`.
-//   interface ShellOptions { current?: NavId; title?: string; wide?: boolean; nav?: boolean; account?: boolean; sunlight?: boolean;
+//   interface ShellOptions { current?: NavId; title?: string; wide?: boolean; nav?: boolean; sunlight?: boolean;
 //                            onAccount?: (opener: HTMLButtonElement) => void; hasDraft?: () => boolean; }
 //   interface Shell { main: HTMLElement; header: HTMLElement; footer: HTMLElement; setTitle(title): void; }
 //   NavId = "how-it-works" | "resources" | "guide" | "agents"   marks aria-current on the header and footer links.
@@ -26,11 +26,10 @@ export interface ShellOptions {
   wide?: boolean;
   /** false: brand only, no site links (auth landing pages). Default true. */
   nav?: boolean;
-  /** false: no Account button (auth landing pages). Default true. */
-  account?: boolean;
   /** false: no Sunlight switch and the stored choice is ignored (console, auth). Default true. */
   sunlight?: boolean;
-  /** Called by the Account button. Default: opens the Account sheet (lazy-loaded, so the forecast never waits for Supabase). */
+  /** The Account button is shown only when this is given (it is called with the button). The forecast and info pages pass `openAccount`
+   *  from ./open-account.ts; the auth landing pages and the console pass nothing, which keeps the Account sheet out of their module graph. */
   onAccount?: (opener: HTMLButtonElement) => void;
   /** Console: true while a message is being typed, so the update prompt warns that reloading clears it. */
   hasDraft?: () => boolean;
@@ -69,12 +68,10 @@ function buildHeader(opts: ShellOptions): HTMLElement {
   const inner = h("div", { class: "site-header__inner" }, brand);
   if (showNav) inner.append(h("nav", { class: "site-nav", "aria-label": t("nav.site.a11y") }, linkList(opts.current)));
   inner.append(h("span", { class: "site-header__spacer" }));
-  if (opts.account !== false) {
+  const onAccount = opts.onAccount;
+  if (onAccount) {
     const button = h("button", { class: "btn btn--quiet btn--icon", type: "button", "aria-label": ta("auth.account.button") }, icon("user"));
-    button.addEventListener("click", () => {
-      if (opts.onAccount) opts.onAccount(button);
-      else void import("./auth/account-sheet.ts").then((m) => m.openAccountSheet(button));
-    });
+    button.addEventListener("click", () => onAccount(button));
     inner.append(button);
   }
   return h("header", { class: "site-header glass" }, inner);

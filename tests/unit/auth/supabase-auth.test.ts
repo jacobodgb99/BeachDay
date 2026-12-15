@@ -113,7 +113,7 @@ describe("env guard (AUTH-ENV, console rules §6.1)", () => {
     const spaced = `${b64('{ "alg": "HS256", "typ": "JWT" }')}.${b64('{ "iss": "supabase", "role": "service_role" }')}.c2lnbmF0dXJl`;
     const keyOrder = `${b64('{"typ":"JWT","alg":"HS256"}')}.${b64('{\n "role" : "service_role", "iat": 1 }')}.c2lnbmF0dXJl`;
     for (const t of [spaced, keyOrder]) {
-      expect(t.startsWith("eyJ")).toBe(false);
+      expect(t.split(".").slice(0, 2).some((part) => !part.startsWith("eyJ"))).toBe(true);
       expect(hasServiceRoleJwt(t)).toBe(true);
       expect(hasServiceRoleJwt(`key=${t};`)).toBe(true);
       const r = rig({}, { env: { ...TEST_ENV, INNOCENT: t } });

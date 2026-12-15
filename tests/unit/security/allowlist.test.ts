@@ -85,7 +85,10 @@ describe("paths: the deny list (console rules §3), deny wins over allow", () =>
     "public/console/index.html", "public/console.html", "public/auth/callback/index.html", "public/auth.html",
     "public/api/agents", "public/.well-known/assetlinks.json", "public/.well-known/apple-app-site-association",
     // the console, sign-in, migrations, contracts
-    "console/index.html", "console/app.js", "src/console/approve.ts", "src/auth/client.ts", "src/auth/config.ts", "src/ui/auth/landing.ts", "src/ui/auth/view.ts",
+    "console/index.html", "console/app.js", "src/console/approve.ts", "src/auth/client.ts", "src/auth/config.ts", "src/ui/auth/landing.ts", "src/ui/auth/view.ts", "src/ui/auth/parts.ts", "src/ui/auth/account-sheet.ts",
+    // the rest of the auth/console page graph (F-01): JS/TS modules and image assets
+    "src/ui/appearance.ts", "src/ui/copy-pending.ts", "src/ui/copy.ts", "src/ui/dom.ts", "src/ui/links.ts", "src/ui/sheet.ts",
+    "src/ui/shell.ts", "src/ui/assets/icons.svg", "src/ui/assets/google-g.svg", "src/ui/Shell.ts",
     "auth/index.html", "auth/confirm/index.html", "supabase/migrations/0001_profiles.sql", "src/types/auth.ts",
     "src/types/console.ts",
     // the rules and their tests
@@ -119,6 +122,12 @@ describe("paths: what agents may change", () => {
     "tests/unit/score/score.test.ts", "docs/x.md", "docs/design/ux/auth-flows.md", "docs/plan/build-plan.md", "index.html",
     "README.md", "src/ui/.eslintrc.json", "src/ui/a.b.c.ts", "src/ui/_partial.ts", "src/ui/-x.ts",
   ])("%s is allowed", path => expect(checkPath(path)).toBeNull());
+
+  test("JSON copy and CSS on the auth page graph stay agent-editable (orchestrator decision on F-01)", () => {
+    for (const p of ["src/copy/auth.en.json", "src/copy/en.json", "src/ui/auth.css", "src/ui/tokens.css", "src/ui/forecast/view.ts", "src/ui/assets/sun.svg"])
+      expect(checkPath(p), p).toBeNull();
+    expect(checkPath("src/ui/auth/auth.css")).toBe("path_denied");   // inside the denied sign-in folder
+  });
 
   test.each([
     "knowledge/security-expert/docs/x.md", "how-it-works/index.html", "console.html", "main.ts", "LICENSE", "readme.md",

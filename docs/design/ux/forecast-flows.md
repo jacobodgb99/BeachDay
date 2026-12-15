@@ -233,7 +233,7 @@ Goal: one gentle, dismissible offer, never in the way.
 | Other browsers | any | Never shown. The same steps are on `/how-it-works/` ("Add it to your phone"), so they are always findable. |
 
 - It is an **inline card at the end of Today**, not a modal and not a sticky bar, so it never covers a focused element (WCAG 2.4.11).
-- "Not now" is remembered in `localStorage` (key `beachday.installDismissed`). It stays dismissed. No countdown, no repeat.
+- "Not now" is remembered in `localStorage` (key `beachday.installDismissed`, value = the time of the tap). **Android and desktop:** the card and its Install button stay hidden for **30 days** after "Not now" (Pip's rule), then may show once more. **iPhone:** it stays dismissed, because Safari has no install button to come back to; the steps remain on `/how-it-works/`. No countdown, no repeat inside the window.
 - The visit counter is a number in `localStorage`; it is the only reason to wait for the second visit (HIG Onboarding: people want to use the app first).
 - Never show the card on `/auth/*`, or while an Account sheet is open.
 
@@ -288,7 +288,7 @@ A static page with no scripts that need the network. Strings: `offline.title` ("
 - **AC-F8** With VoiceOver, after load the first announcement is the beach name, then "Great, score 86 of 100".
 - **AC-F9** At 200 % text and 320 px width nothing is cut off and nothing scrolls sideways.
 - **AC-F10** Every tab, row, chip, Refresh, Close, Previous day and Next day target is at least 44 × 44 px.
-- **AC-F11** On iPhone Safari, second visit, the install card shows once; "Not now" hides it for good; in standalone mode it never shows.
+- **AC-F11** On iPhone Safari, second visit, the install card shows once; "Not now" hides it (iPhone: for good; Android and desktop: for 30 days); in standalone mode it never shows.
 - **AC-F12** Given a waiting service worker, the toast appears without taking focus, does not disappear by itself, and does not appear on `/auth/*` or with a streaming reply.
 - **AC-F13** After 6 pm (or sunset), Today shows tomorrow with `day.afterHours`.
 - **AC-F14** Every key used by the forecast UI exists in `src/copy/en.json`; the copy lint exits 0.

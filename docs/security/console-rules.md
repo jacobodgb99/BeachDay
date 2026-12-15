@@ -129,6 +129,8 @@ DENY  = [
   "public/console/**", "public/console.*", "public/auth.*", "public/api/**", "public/.well-known/**",
   "src/types/console.ts", "tests/unit/security/**", "tests/auth/**",
   "src/ui/auth/**",                                     // added in wave 3 (review F-01)
+  "src/ui/appearance.ts", "src/ui/copy-pending.ts", "src/ui/copy.ts", "src/ui/dom.ts", "src/ui/links.ts",
+  "src/ui/sheet.ts", "src/ui/shell.ts", "src/ui/assets/icons.svg", "src/ui/assets/google-g.svg",   // F-01 page graph
 ]
 ```
 The code is the authority for the exact list: `netlify/functions/_lib/allowlist.ts` (`ALLOW`, `DENY`), tested in `tests/unit/security/allowlist.test.ts`.
@@ -142,7 +144,10 @@ The code is the authority for the exact list: `netlify/functions/_lib/allowlist.
 - **`src/types/console.ts`:** same reason as `src/types/auth.ts`: the Functions compile against it.
 - **`tests/unit/security/**`, `tests/auth/**`:** the allow-list tests and the 401/403 matrix enforce these rules, like `tests/security/**`.
 - **Folders (Juno's wave-3 finding):** a path that is a folder holding a denied path is denied too (`src/auth`, `src/types`, `tests/unit`, `src/ui`, …). A Git tree entry for a folder path, whether a delete or a create that replaces the folder with a file, would remove everything under it.
-- **`src/ui/auth/**`** (wave-3 review F-01): `auth/index.html` loads `src/ui/auth/landing.ts`, the code that handles `?code=`, `token_hash` and the recovery session.
+- **The page-graph rule (wave-3 review F-01, orchestrator decision 2026-12-15):** every JS/TS module reachable from `auth/index.html` or `console/index.html` is on DENY. So are the image assets those pages load. The `/auth/` pages handle `?code=`, `token_hash` and the recovery session, and the console holds the Approve button: no agent-editable code may run there.
+  - **Graph on 2026-12-15** (import walk from both entries; `console/index.html` loads no script yet): `src/ui/auth/**`, `src/ui/appearance.ts`, `copy-pending.ts`, `copy.ts`, `dom.ts`, `links.ts`, `sheet.ts`, `shell.ts`, `src/ui/assets/icons.svg`, `google-g.svg`, plus the already denied `src/auth/**` and `src/pwa/**`.
+  - **Stay agent-editable:** JSON copy (`src/copy/**`) and CSS (`src/ui/tokens.css`). Data and styles can't run script, text renders through `textContent`, and the CSP limits CSS. Residual risk: CSS or copy can still change what those pages *look like*, such as hiding or relabelling an element. The human diff review is the control.
+  - **Keeping it true:** Tess's CI import-graph test fails when either entry reaches a module that isn't denied. Adding an import to these pages means adding the module to DENY in the same change, reviewed by Ward.
 - **Case:** DENY is matched **case-insensitively**, so `Src/Auth/x.ts` or `.GIT/config` can't slip through on a case-insensitive checkout. ALLOW stays case-sensitive.
 
 - **Paths:** reject absolute paths, `..` and `.` segments, backslashes, NUL, drive letters, non-normalised paths and paths over 200 characters. At most 10 files and 200 KB per file. No binary. The action is `create`, `update` or `delete` only.

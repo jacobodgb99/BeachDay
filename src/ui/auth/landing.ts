@@ -8,7 +8,7 @@ import { mountShell } from "../shell.ts";
 import { alertRegion, backToForecastLink, describeError } from "./parts.ts";
 import { loadAuth, mountAuthView } from "./view.ts";
 
-const shell = mountShell({ nav: false, account: false, sunlight: false, title: ta("auth.signIn.title") });
+const shell = mountShell({ nav: false, sunlight: false, title: ta("auth.signIn.title") });
 const card = h("div", { class: "card auth-card stack" });
 shell.main.append(card);
 

@@ -23,6 +23,7 @@ The page keeps its place in the **URL hash**, so a reload or a bookmark returns 
 | `#/agents/<id>` | Chat with one agent | `chat.title` |
 | `#/jobs/<jobId>` | Job progress | `job.title` |
 | `#/proposals/<id>` | Review the change (diff, Approve) | `proposal.title` |
+| `#/credits` | Credit baseline (reads `GET /api/budget`, saves with `POST /api/budget`) | `budget.title` |
 
 - Every screen except the list has a visible Back button ("All agents", `console.back.agents`). The installed app has no browser Back (HIG).
 - On a route change, focus moves to the new `<h1>` and `document.title` is set ("Chat with Wren · Agents · Beach Day"). The browser Back button works.
@@ -198,7 +199,7 @@ A deploy uses 15 of 300 monthly Netlify credits.
 ```
 
 - **Order:** heading, facts (agent, status, file count, short diff id), the agent's summary, the sensitive-paths line or the flag list, credit facts, the file list with controls, the diffs, then the buttons. The buttons are **after** the diffs on purpose: the lead reads before approving. There is no sticky action bar (it would cover focused lines, WCAG 2.4.11). A link `proposal.diff.jump` at the top moves focus to the buttons for people who have already read.
-- **Flags** (`Proposal.redFlags`, kinds `storage`, `supabase`, `navigation`, `dynamic_code`, `new_script`, `external_host`): with none, the line `proposal.sensitive.none`. With some, the heading `proposal.flags.title` and a list of lines `proposal.flag.line` ("{flag} ({path})") where `{flag}` is `flag.<kind>`. Flags are information, not a block. They are named again in the Approve confirmation.
+- **Flags** (`Proposal.redFlags`, kinds `storage`, `supabase`, `navigation`, `dynamic_code`, `new_script`, `external_host`, `safety_copy`, `runs_locally`; `runs_locally` is a change to `tests/**` or code that uses Node or other runtime APIs that run on developer machines or in CI): with none, the line `proposal.sensitive.none`. With some, the heading `proposal.flags.title` and a list of lines `proposal.flag.line` ("{flag} ({path})") where `{flag}` is `flag.<kind>`. Flags are information, not a block. They are named again in the Approve confirmation.
 - **Credit facts** are not part of the `Proposal` shape today (section 13, Needs). When the page has them it shows `proposal.credits.line` and `proposal.deploys.line`. When the estimate is missing it shows `proposal.credits.unknown` ("Credit estimate unavailable. Approve will be refused."), because the server treats an unknown estimate as too low.
 - **Deploy facts:** `proposal.deploy.hint` and `proposal.deploy.credits`. If every changed path is under `docs/` or `tests/` or ends in `.md`, Netlify's ignore rule skips the build (D-004), so the page shows `proposal.deploy.none` instead and the confirmation uses the no-deploy wording. This rule must match `netlify.toml` `[build] ignore` (Penny).
 - **Each file** is a `<section>` with an `<h3>` (the path as text), the action as a text chip with an icon (`file.action.create|update|delete`), and the counts `proposal.diff.stats` ("+2 −1"). The diff sits in a `<details>`, open when it has 200 lines or fewer, closed otherwise. **Expand all files** and **Collapse all files** (`proposal.diff.expandAll`, `proposal.diff.collapseAll`) are buttons. With more than three files a "jump to file" list of links appears first.
@@ -359,7 +360,8 @@ A refusal never echoes server text. Every message is from the deck.
 
 ## 13. Needs and open items
 
-- **Otto, credit facts:** the review and Approve screens need the credits used this month, the production deploys this month and the credits left, from the server. `Proposal` has no such field. Please add them (for example `Proposal.credits: {used, left} | null` or `GET /api/budget`). With nothing returned the page shows `proposal.credits.unknown`.
+- **Otto, credit facts:** the review and Approve screens read `GET /api/budget` (`BudgetStatus`; `estimateLeft` null means unknown, shown as `proposal.credits.unknown`). Done on the types side; please confirm the page reads it.
+- **Credits screen (`#/credits`, new 2026-12-15, Ward F-08):** shows `budget.estimate`, `budget.since` and the state line (`budget.state.<ok|confirm|refuse|unknown>`), and one number field `budget.field.label` (integer 0 to 300, `inputmode="numeric"`, hint `budget.field.hint`) with **Save** (`budget.action.save`). Saving needs a sign-in less than 10 minutes old (the approve-level guard): on `reauth_required` use the usual re-auth sheet, then retry. Success: `budget.saved`. Bad number: `budget.error.range`, tied to the field. Link to it from the Approve dialog when the state is `unknown` (`budget.link`) and from the agent list header. Otto: please confirm the route name or give me yours.
 - **Otto, resuming work:** the hash routes assume `GET /api/jobs/{id}` and `GET /api/proposals/{id}` work for the caller's own items after a reload. No list route exists, so a lost job id means a lost job. A `GET /api/jobs` (the caller's recent jobs) would fix that; Ward decides if it is fine.
 - **Otto, Continue and Revise payloads:** this design sends `instruction: "Continue"` with `continueJobId`, and the feedback text as `instruction` with `revisesProposalId` (`JobRequest`). Confirm.
 - **Otto, revert:** "Propose a revert" needs a route. Until then the button can be left out.

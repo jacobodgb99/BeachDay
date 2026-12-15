@@ -3,6 +3,7 @@
 import { t } from "../copy.ts";
 import { h } from "../dom.ts";
 import { internalLink } from "../links.ts";
+import { openAccount } from "../open-account.ts";
 import { mountShell, type NavId, type Shell } from "../shell.ts";
 import { tp } from "./copy.ts";
 import "./pages.css";
@@ -24,7 +25,7 @@ export function section(id: string, title: string, ...children: (Node | null)[])
 
 export function mountFrame(opts: { current: NavId; titleKey: string; introKey: string; toc: readonly TocEntry[]; numbered?: boolean }): Frame {
   const title = tp(opts.titleKey);
-  const shell = mountShell({ current: opts.current, title });
+  const shell = mountShell({ current: opts.current, title, onAccount: openAccount });
   const list = h(opts.numbered ? "ol" : "ul", { class: "toc__list" }, ...opts.toc.map((e) => h("li", {}, h("a", { href: `#${e.id}`, "data-section": e.id }, e.label))));
   const beforeToc = h("div", { class: "stack" });
   const body = h("div", { class: "prose" });
