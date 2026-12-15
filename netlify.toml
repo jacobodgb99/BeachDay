@@ -1,0 +1,43 @@
+# Beach Day on Netlify (Free plan, D-004: 300 credits a month, 15 per production deploy).
+# Docs: https://docs.netlify.com/build/configure-builds/file-based-configuration/
+# Changed through git only, never through the console (deny-list).
+
+[build]
+  # check-env -> typecheck -> vite build -> dist/_headers -> dist/version.json -> dist/ secret scan (see package.json).
+  command = "npm run build"
+  publish = "dist"
+  # Exit 0 = cancel the build (docs, agents, knowledge, supabase, tests and *.md only: saves 15 credits), exit 1 = build.
+  # https://docs.netlify.com/build/configure-builds/ignore-builds/
+  ignore = "bash scripts/ignore-build.sh"
+
+[build.environment]
+  # Build time only: variables declared here are NOT visible to Functions. Real variables go in the Netlify UI.
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # The Agent Console reads the agent definitions and each agent's knowledge notes at runtime (docs/04).
+  # Negations keep node_modules (tens of MB, thousands of files) out of the Function bundle.
+  included_files = [
+    ".claude/agents/*.md",
+    ".claude/skills/*/SKILL.md",
+    "knowledge/**/*.md",
+    "!knowledge/node_modules/**",
+    "!knowledge/**/node_modules/**",
+  ]
+
+# Static front-end routes. A 200 rewrite keeps the query string (?code=, ?token_hash=):
+# https://docs.netlify.com/manage/routing/redirects/redirect-options/#query-parameters
+[[redirects]]
+  from = "/console/*"
+  to = "/console/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/auth/*"
+  to = "/auth/index.html"
+  status = 200
+
+# HEADERS: none here on purpose. They live in public/_headers (rendered to dist/_headers at build): one source of truth.
+# RATE LIMITS: none here either. Function rules live in each Function's config (chat.mts and proposals.mts: the Free plan allows 2).

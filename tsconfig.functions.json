@@ -1,0 +1,23 @@
+{
+  "//": "Netlify Functions (Node 22, bundled by esbuild). Functions may import only TYPES from src/** (console rules section 5), so src/types is included for checking and nothing from src/ is compiled with DOM libs.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["netlify/functions/**/*.ts", "netlify/functions/**/*.mts", "src/types/**/*.ts", "scripts/functions-anchor.d.ts"]
+}

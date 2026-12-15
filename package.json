@@ -1,0 +1,36 @@
+{
+  "name": "beach-day",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Beach Day: South Florida beach-day forecast PWA with an Agent Console, on Netlify (static front end plus Functions).",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/check-env.mjs && npm run typecheck && vite build && node scripts/render-headers.mjs && node scripts/write-version.mjs && node scripts/scan-dist.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.functions.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "scan": "node scripts/scan-dist.mjs",
+    "netlify:dev": "npx --yes netlify-cli@27.29.0 dev"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "@netlify/blobs": "11.1.13",
+    "@netlify/functions": "7.0.0",
+    "@supabase/supabase-js": "2.120.0",
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@electric-sql/pglite": "0.6.3",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
