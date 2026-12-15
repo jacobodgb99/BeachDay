@@ -5,9 +5,8 @@
 //   → verifyAccessToken (Juno: token, role read, and at approve #4–#7) → role === super_admin.
 // The first failing step answers with `{"error": code}` and `Cache-Control: no-store`; nothing after it runs.
 // Owner: agent-console-engineer (Otto). Reviewer: security-expert (Ward).
-import { createHash } from "node:crypto";
 import type { ApproveGuardOptions, GuardLevel, RequireSuperAdmin, VerifiedCaller } from "../../../src/types/auth.ts";
-import { forbiddenSupabaseEnv, publicPairProblem } from "./supabase-auth.ts";
+import { checkSupabaseEnv } from "./supabase-auth.ts";
 import { deps, type Env } from "./deps.ts";
 import { apiError, log, methodNotAllowed } from "./http.ts";
 
@@ -18,9 +17,9 @@ import { apiError, log, methodNotAllowed } from "./http.ts";
  * The Supabase rule is Juno's one implementation (console rules §6.1); D-006 adds ANTHROPIC_BASE_URL.
  */
 export function envProblems(env: Env): string[] {
-  const problems = [...forbiddenSupabaseEnv({ ...env })];
-  const pair = publicPairProblem(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY);
-  if (pair) problems.push(`public_pair:${pair}`);
+  const problems: string[] = [];
+  const supa = checkSupabaseEnv(env);
+  if (!supa.ok) problems.push(supa.logDetail);
   // D-006: a set ANTHROPIC_BASE_URL (even empty) would route Claude through a gateway billed in Netlify credits.
   if (env.ANTHROPIC_BASE_URL !== undefined) problems.push("ANTHROPIC_BASE_URL");
   return problems;
@@ -63,32 +62,8 @@ export function requestGuard(req: Request, methods: readonly string[], approve: 
   return { ok: true, token: m[1]! };
 }
 
-// ─── Negative role cache (console rules §2) ─────────────────────────────────
-
-/** A warm instance may remember "this token is not super_admin" for ≤ 60 s. It never caches an allow. */
-const DENY_CACHE_MS = 60_000;
-const denyCache = new Map<string, number>();   // sha256(token) → expiry (ms)
-
-const tokenKey = (token: string) => createHash("sha256").update(token).digest("hex");
-
-function cachedDeny(token: string, now: number): boolean {
-  const k = tokenKey(token);
-  const until = denyCache.get(k);
-  if (until === undefined) return false;
-  if (until > now) return true;
-  denyCache.delete(k);
-  return false;
-}
-
-function rememberDeny(token: string, now: number): void {
-  if (denyCache.size > 1000) denyCache.clear();   // bounded memory on a warm instance
-  denyCache.set(tokenKey(token), now + DENY_CACHE_MS);
-}
-
-/** Tests only. */
-export function clearDenyCacheForTests(): void {
-  denyCache.clear();
-}
+// The deny-only role cache (≤ 60 s, keyed by the verified `sub`, never an allow; console rules §2) lives inside
+// Juno's verifier (_lib/supabase-auth.ts), after the token is verified, so a forged token can't hit it.
 
 // ─── requireSuperAdmin ──────────────────────────────────────────────────────
 
@@ -125,9 +100,6 @@ export function createGuard(methods: readonly string[], route = "api"): RequireS
     const token = rg.token;
     if (token === null) return apiError("no_token", { "www-authenticate": "Bearer" });
 
-    const now = d.now();
-    if (!approve && cachedDeny(token, now)) return refuse(route, "not_super_admin");
-
     let result;
     try {
       result = await d.verifyAccessToken(token, level);
@@ -136,15 +108,9 @@ export function createGuard(methods: readonly string[], route = "api"): RequireS
       log({ route, status: 503, code: "auth_unavailable", reason: "verifier_threw", error: String(err).slice(0, 200) });
       return apiError("auth_unavailable");
     }
-    if (!result.ok) {
-      if (result.code === "not_super_admin") rememberDeny(token, now);
-      return refuse(route, result.code);
-    }
+    if (!result.ok) return refuse(route, result.code);
     // Belt and braces: the verifier read the role; only super_admin passes.
-    if (result.caller.role !== "super_admin") {
-      rememberDeny(token, now);
-      return refuse(route, "not_super_admin");
-    }
+    if (result.caller.role !== "super_admin") return refuse(route, "not_super_admin");
     return result.caller;
   }
   return guard;

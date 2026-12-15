@@ -5,10 +5,10 @@
 // Error bodies use the fields auth-js 2.120.0 reads ({code, error_code, msg}); they are NOT recorded from a live project
 // (to verify by hand, doc 05 section 1.7 check 5).
 import type { BrowserContext } from "@playwright/test";
-import { PUBLISHABLE_KEY, STORAGE_KEY, SUPABASE_URL } from "./env.ts";
+import { PUBLISHABLE_KEY, STORAGE_KEY, SUPABASE_REF, SUPABASE_URL } from "./env.ts";
 import { accessToken, jwks } from "./tokens.ts";
 
-export { PUBLISHABLE_KEY, STORAGE_KEY, SUPABASE_URL };
+export { PUBLISHABLE_KEY, STORAGE_KEY, SUPABASE_REF, SUPABASE_URL };
 
 export interface User { id: string; email: string; password: string; role: "user" | "super_admin" }
 export const ANA: User = { id: "22222222-2222-4222-8222-222222222222", email: "ana@example.test", password: "correct horse battery staple", role: "user" };

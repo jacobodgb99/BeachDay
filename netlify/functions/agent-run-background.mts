@@ -20,7 +20,7 @@ import { deps } from "./_lib/deps.ts";
 import { ghConfig, listTree, mainHead, readFileAt, type GhConfig } from "./_lib/github.ts";
 import { log, readJsonObject } from "./_lib/http.ts";
 import { JOB_ID, jobKey, messagesKey, releaseActiveSlot, verifyJobIdentity, type JobRecord, type SavedMessages } from "./_lib/jobs.ts";
-import { diffHash, newProposalId, proposedFiles, redFlags, revalidate, type StoredProposal } from "./_lib/proposals.ts";
+import { diffHash, newProposalId, revalidate, type StoredProposal } from "./_lib/proposals.ts";
 
 const RUN = {
   maxRounds: 20,
@@ -218,7 +218,7 @@ async function propose(i: Record<string, unknown>, st: RunState, events: JobEven
   const base = { id, baseSha: st.baseSha, files: out };
   const proposal: StoredProposal = {
     ...base, jobId: st.job.jobId, agentId: st.agent.summary.id, agentName: st.agent.summary.name, summary: summary.trim(),
-    diffHash: diffHash(base), redFlags: redFlags(proposedFiles(out)), status: "pending",
+    diffHash: diffHash(base), redFlags: v.redFlags, status: "pending",
     createdAt: new Date(deps().now()).toISOString(), commitSha: null, commitUrl: null, createdFor: st.job.userId,
   };
   const r = await store("proposals").setJSON(id, proposal, { onlyIfNew: true });

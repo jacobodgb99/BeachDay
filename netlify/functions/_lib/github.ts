@@ -107,6 +107,19 @@ export async function changedPaths(cfg: GhConfig, base: string, head: string): P
   return out;
 }
 
+/**
+ * After an ambiguous failure (timeout, 5xx on the ref update), the commit may have landed anyway. Look at main's
+ * latest commits for our `Proposal: <id>` line (console rules §2.1) before calling the proposal `failed`.
+ */
+export async function findCommitForProposal(cfg: GhConfig, proposalId: string): Promise<string | null> {
+  const list = await gh<{ sha?: unknown; commit?: { message?: unknown } }[]>(cfg, "GET", "/commits?sha=main&per_page=30");
+  const marker = `\nProposal: ${proposalId}\n`;
+  for (const c of Array.isArray(list) ? list : []) {
+    if (typeof c.sha === "string" && SHA.test(c.sha) && typeof c.commit?.message === "string" && `${c.commit.message}\n`.includes(marker)) return c.sha;
+  }
+  return null;
+}
+
 // ─── The atomic commit (approve only, GITHUB_TOKEN) ─────────────────────────
 
 export type CommitFile = { path: string; action: "create" | "update"; content: string } | { path: string; action: "delete" };

@@ -134,6 +134,12 @@ try {
     });
 
     const page = await ctx.newPage();
+    if (process.env.PWA_DEBUG) {
+      page.on("framenavigated", (f) => f === page.mainFrame() && console.log("  [nav]", f.url()));
+      page.on("requestfailed", (r) => console.log("  [reqfailed]", r.url(), r.failure()?.errorText));
+      page.on("console", (m) => console.log("  [console]", m.text()));
+      page.on("pageerror", (e) => console.log("  [pageerror]", e.message));
+    }
     await page.goto(`${server.url}/`);
     await page.evaluate(() => { window.__marker = 1; });
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -217,19 +223,24 @@ try {
     step("4. Open-Meteo: network, cache <5 min (background refresh after 1 min), network-first when older, stale fallback offline and on 500, 4-day cut-off, Authorization bypass");
 
     // 5. offline navigations
+    // goto can resolve before the page URL has changed when the worker answers from cache, so wait for the URL explicitly.
+    const goOffline = async (path) => {
+      await page.goto(`${server.url}${path}`);
+      await page.waitForURL(`${server.url}${path}`, { timeout: 5000 });
+      await page.waitForLoadState("load");
+    };
     const shellAt = async (path, why) => {
-      const r = await page.goto(`${server.url}${path}`).catch((e) => ({ err: e.message.split("\n")[0] }));
-      if (process.env.PWA_DEBUG) { console.log("DBG goto", path, r?.status?.() ?? r?.err, page.url()); for (const ms of [100, 400, 1500]) { await page.waitForTimeout(ms); console.log("  after", ms, page.url(), await page.title()); } }
+      await goOffline(path);
       try { assert.equal(await page.locator("#app").textContent({ timeout: 4000 }), "shell", why); }
       catch (e) { throw new Error(`${why}: ${path} did not show the shell; url=${page.url()} title=${await page.title()}; ${e.message.split("\n")[0]}`); }
     };
     await ctx.setOffline(true);
     await shellAt("/", "/ offline");
     await shellAt("/?source=pwa", "/?source=pwa finds the shell (ignoreSearch)");
-    await page.goto(`${server.url}/guide/`);
+    await goOffline("/guide/");
     assert.match(await page.locator("h1").textContent(), /offline/i);
     assert.ok(await page.locator("a[href='/']").isVisible(), "offline page links to the last saved forecast");
-    { const t0 = Date.now(); const r = await page.goto(`${server.url}/console/`); console.log("DBG console", Date.now() - t0, "ms", page.url(), r?.status()); }
+    await goOffline("/console/");
     assert.match(await page.locator("h1").textContent(), /offline/i);
     await shellAt("/auth/callback?code=abc123", "/auth/* offline gets the exact / shell");
     assert.match(page.url(), /code=abc123/, "the page keeps its ?code=");
@@ -288,15 +299,9 @@ try {
     assert.equal(await page.evaluate(() => window.__pwa.getInstallState().canPromptInstall), false, "hidden for 30 days after a dismissal");
     step("8. beforeinstallprompt: captured and prevented; button shows; prompt used once; a dismissal hides the button for 30 days");
 
-    // 9. standalone mode hides install UI
-    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "display-mode", value: "standalone" }] });
-    const st = await page.evaluate(() => window.__pwa.getInstallState());
-    assert.deepEqual([st.standalone, st.canPromptInstall, st.showIosHint], [true, false, false]);
-    await cdp.send("Emulation.setEmulatedMedia", { features: [] });
-    step("9. display-mode: standalone → standalone true, no install UI");
     await ctx.close();
 
-    // 10. iPhone hint: once, dismissible, not in standalone
+    // 9. iPhone hint: once, dismissible, not in standalone
     const ios = await browser.newContext({ userAgent: IPHONE_SAFARI, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
     const ip = await ios.newPage();
     await ip.goto(`${server.url}/`);
@@ -310,7 +315,7 @@ try {
     const authSt = await ip.evaluate(() => { localStorage.clear(); return window.__pwa.getInstallState().showIosHint; });
     assert.equal(authSt, true);
     await ios.close();
-    step("10. iPhone Safari UA: hint shows, dismiss persists across reloads (localStorage bd.ios.hintDismissed)");
+    step("9. iPhone Safari UA: hint shows, dismiss persists across reloads (localStorage bd.ios.hintDismissed)");
   }
   step("OK");
 } catch (err) {

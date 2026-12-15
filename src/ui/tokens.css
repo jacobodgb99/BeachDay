@@ -538,7 +538,8 @@ ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
 }
 .brand__mark { inline-size: 2rem; block-size: 2rem; border-radius: 0.5rem; flex: none; }
 .site-header__spacer { flex: 1 1 auto; }
-.site-nav { display: none; margin: 0; padding: 0; list-style: none; gap: var(--space-1); }
+.site-nav { display: none; }   /* the <nav>; its <ul> is a row. Phones use the footer links instead */
+.site-nav ul { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .site-nav a, .site-footer__nav a {
   display: inline-flex; align-items: center; min-block-size: var(--target-min); padding-inline: var(--space-3);
   border-radius: var(--radius-control); color: var(--color-text); font-size: var(--text-callout); font-weight: var(--weight-medium); text-decoration: none;
@@ -546,7 +547,7 @@ ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
 .site-nav a[aria-current="page"], .site-footer__nav a[aria-current="page"] {
   background: var(--color-accent-tint); font-weight: var(--weight-bold); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.3em;
 }
-@media (min-width: 48rem) { .site-nav { display: flex; } }
+@media (min-width: 48rem) { .site-nav { display: block; } }
 @media (hover: hover) { .site-nav a:hover, .site-footer__nav a:hover { background: var(--color-accent-tint); } }
 
 .site-footer {
