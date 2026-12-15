@@ -70,6 +70,7 @@ export default defineConfig({
       // iPhone-like on Chromium: 390 x 844 CSS px, 3x, touch, mobile viewport behaviour. This is NOT Safari: WebKit is not installed
       // here, so Safari-only behaviour (standalone, Add to Home Screen, safe areas) stays on the real-device pass (device-release-testing).
       name: "phone",
+      testIgnore: /pwa-proof\.spec\.ts$/, // Pip's proof is not viewport-dependent: once, on desktop
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 390, height: 844 },

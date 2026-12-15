@@ -16,8 +16,7 @@ export type RequestGuardFailureCode = "method_not_allowed" | "credentials_in_url
 export type ApproveFailureCode = "credit_budget_low" | "not_pending" | "proposal_changed" | "proposal_invalid";
 
 /**
- * Route codes that doc 04 §5.2 doesn't list yet. Status: Proposed (Ellis, 2026-12-15); Otto and Ward to confirm,
- * then doc 04 §5.2 and console rules §2 add them. Without them a Function has no contract code for these cases.
+ * Route codes beyond the guard and Approve checks. Listed in doc 04 §5.2 and console rules §2 (adopted 2026-12-15).
  */
 export type RouteFailureCode =
   | "invalid_request"   // 400: body isn't JSON, fails the schema, or is over a size cap
@@ -229,7 +228,7 @@ export type ProposalStatus = "pending" | "approving" | "approved" | "rejected" |
 
 /**
  * Red flags (doc 04 §5.4): shown with a "touches sensitive APIs" badge and named in the Approve confirmation,
- * never blocking. The kinds are Proposed (Ellis); Ward owns the rules and confirms the list.
+ * never blocking. Ward owns the rules (_lib/allowlist.ts, console rules §3); this list matches them.
  */
 export type RedFlagKind =
   | "storage"        // localStorage, sessionStorage, IndexedDB, cookies

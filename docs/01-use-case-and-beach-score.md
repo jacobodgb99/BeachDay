@@ -152,7 +152,7 @@ Thresholds marked *(product)* are our design choices, not official standards: tu
 | Waves | `wave_height` ft | ≤ 2 | 3.5 | ≥ 6 | 0.15 |
 | Water | `sea_surface_temperature` °F | 78–86 | 73 | ≤ 68 | 0.15 |
 
-Interpolate linearly between the anchor points. If marine data is `null` or the cell is far away, drop waves/water and **renormalise** the weights (and show "marine data unavailable").
+Interpolate linearly between the anchor points. If marine data is `null`, drop waves/water and **renormalise** the weights (and show "marine data unavailable"). If the cell is more than ~10 km away, **keep** the data and add the `marine_far` advisory with the distance ("marine data from ~X km away"); `scoreDay(..., { farMarine: "drop" })` can drop it instead (decision recorded in docs/03 §8).
 
 ### 4.3 Hard caps and advisories
 

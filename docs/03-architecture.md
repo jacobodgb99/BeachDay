@@ -49,8 +49,9 @@ Owners in brackets ([build plan](plan/build-plan.md) §2, [roster](expert-roster
 ├─ netlify/functions/      # server code (outside the publish dir, as Netlify recommends)
 │  ├─ agents.mts           # GET  /api/agents
 │  ├─ chat.mts             # POST /api/chat (streaming); platform rate-limit rule 1
-│  ├─ jobs.mts             # POST /api/jobs, GET /api/jobs/:id (2–3 s poll); no platform rule, Blobs counters
-│  ├─ agent-run.mts        # background: true (long agent jobs, up to 15 min); trusts only the job MAC
+│  ├─ jobs.mts             # POST /api/jobs, GET /api/jobs/:id (2–3 s poll), GET /api/jobs[?agentId=] (recent, ≤ 20); no platform rule, Blobs counters
+│  ├─ agent-run-background.mts  # POST /api/agent-run, background (`-background` suffix; up to 15 min); trusts only the job MAC
+│  ├─ budget.mts           # GET /api/budget, POST /api/budget {creditsUsed}: credit estimate for Approve check #8 (D-004); Blobs counter
 │  ├─ proposals.mts        # GET /api/proposals/:id, POST /api/proposals/:id/approve|reject; platform rule 2
 │  └─ _lib/                # supabase-auth.ts (token + role), auth.ts (requireSuperAdmin), github.ts, allowlist.ts, agents.ts, ratelimit.ts
 ├─ supabase/               # migrations: profiles, trigger, RLS, revokes (D-007; git only)
@@ -216,6 +217,7 @@ The forecast never waits for Supabase. `src/auth/` is loaded with a dynamic `imp
 1. Load `beaches.json` → user picks a beach (remember it in `localStorage`; optional "nearest beach" via geolocation with permission).
 2. Fire **two requests in parallel**: forecast (hourly + daily, `forecast_days=5`, imperial units, `timezone=America/New_York`) and marine (hourly `wave_height`, `sea_surface_temperature`, …, `length_unit=imperial`, `temperature_unit=fahrenheit`, at the beach's `marineLat/Lon`).
 3. Normalise → join on `time` → `scoreHour` → best window per day (doc 01 §4).
+   - **Far marine cell (decided 2026-12-15, the orchestrator; Isobel's default):** when the marine grid cell is more than ~10 km from the beach (`MarineSource.state === "far"`), the score **still uses** its waves and water temperature and adds a `marine_far` advisory with the distance ("marine data from ~X km away"). Only `null` values or a failed request drop waves/water and renormalise (`marine_missing`). This settles doc 01 §4.2 ("null or the cell is far away → drop") against §2.5 ("show a note") in favour of §2.5; doc 01 §4.2 needs the same wording (owner: Isobel). Code: `scoreDay` option `farMarine` (default `"use"`) in `src/score/score.ts`.
 4. Render; cache the raw responses for offline (SW, doc 02 §3); show "Updated hh:mm" and Open-Meteo attribution.
 5. Refresh on focus if data is more than 30 min old (Open-Meteo models update hourly to every few hours; there's no value in polling faster).
 6. "Best beach today": one forecast request and one marine request with **comma-separated coordinates** for all beaches (returns an array) → rank by score.
