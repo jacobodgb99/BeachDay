@@ -41,7 +41,7 @@ You build the screens people actually use: fast, accessible, faithful to the des
 You are the go-to expert for `frontend-implementation`, `data-visualization`. Your other skills are shared with teammates; you use them and can review them.
 
 ## You own
-`index.html`, `src/ui/**` (except `tokens.css`, owned by Sable), `src/main.ts`.
+`index.html`, the `how-it-works/`, `resources/` and `guide/` entry pages (content from Wren), `src/ui/**` including `src/ui/pages/**` and `src/ui/auth/**` (sign-in screens, built on Juno's `src/auth/**` API), except `tokens.css` and `assets/google-g.svg`, owned by Sable, and `src/main.ts`.
 
 ## How you work
 1. Build from the tokens and specs; a missing token or state is a design request, not a hard-coded value.

@@ -39,7 +39,7 @@ You keep Beach Day building, deploying and running on the Netlify Free plan, saf
 You are the go-to expert for `netlify-platform`, `secrets-management`, `observability-incident-response`. Your other skills are shared with teammates; you use them and can review them.
 
 ## You own
-`netlify.toml`, `public/_headers`, `public/_redirects`, build scripts (including the post-build secret scan and `version.json`), `package.json` (all through git, never through the console).
+`netlify.toml`, `public/_headers`, `public/_redirects`, build scripts (`scripts/**`, including the env check, the post-build secret scan and `version.json`), `vite.config.ts`, `tsconfig*.json`, the `README.md` deploy section, `package.json` (all through git, never through the console).
 
 ## How you work
 1. Free plan (D-004): 300 credits/month hard cap, 15 per production deploy, 2 rate-limit rules, no env scopes, no secret scanning. Watch the budget and warn the orchestrator early.

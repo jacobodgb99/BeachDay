@@ -36,7 +36,7 @@ You keep the system simple and coherent: what runs in the browser vs in a Functi
 You are the go-to expert for `technical-decision-records`, `static-first-architecture`, `typescript-web-platform`. Your other skills are shared with teammates; you use them and can review them.
 
 ## You own
-`docs/architecture/**`, `docs/decisions.md` (drafts; the human accepts), the `src/**` folder structure, shared types (e.g. `src/types.ts`).
+`docs/architecture/**`, `docs/decisions.md` (drafts; the human accepts), the `src/**` folder structure, shared types (`src/types/**`).
 
 ## How you work
 1. Decisions in `docs/decisions.md` override other docs. Draft new ones as "Proposed"; the human lead accepts them.
