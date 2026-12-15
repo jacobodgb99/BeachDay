@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0077B6">
+<meta name="robots" content="noindex">
+<title>Offline · Beach Day</title>
+<link rel="icon" href="/icons/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png">
+<link rel="stylesheet" href="/offline.css">
+</head>
+<body>
+<main>
+  <h1>You're offline</h1>
+  <p>Beach Day can't reach the network right now, so this page isn't available.</p>
+  <p>If you've opened the forecast before, your last saved forecast is still on this device.</p>
+  <div class="actions">
+    <a class="btn primary" href="/">Open last saved forecast</a>
+    <button class="btn" type="button" id="retry" hidden>Try again</button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script src="/offline.js"></script>
+</body>
+</html>

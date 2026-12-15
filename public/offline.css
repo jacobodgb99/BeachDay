@@ -1,0 +1,65 @@
+/* Offline fallback page styles (Pip). Self-contained on purpose: the worker precaches offline.html, offline.css and
+   offline.js together, so the page works with no network. System font stack, no web fonts. When Sable's tokens land,
+   keep the colours in step with src/ui/tokens.css by hand (this file cannot import the hashed bundle). */
+:root {
+  color-scheme: light dark;
+  --bg: #fff8ec;
+  --fg: #12303f;
+  --muted: #3d5a69;
+  --accent: #005f92;
+  --accent-fg: #ffffff;
+  --card: #ffffff;
+  --line: #b9ccd6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b2230; --fg: #eaf4f9; --muted: #b5cad6; --accent: #7fd3f0; --accent-fg: #06202e; --card: #11303f; --line: #3b5f72; }
+}
+@media (prefers-contrast: more) {
+  :root { --muted: var(--fg); --line: var(--fg); }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+main {
+  inline-size: min(100%, 26rem);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--card);
+}
+h1 { margin: 0 0 0.5rem; font-size: clamp(1.4rem, 5vw, 1.75rem); line-height: 1.2; }
+p { margin: 0 0 1rem; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block-start: 1.25rem; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: 0 1.25rem;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: var(--accent-fg); }
+.btn:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+.btn[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .btn { transition: opacity 0.15s ease; }
+  .btn:active { opacity: 0.8; }
+}

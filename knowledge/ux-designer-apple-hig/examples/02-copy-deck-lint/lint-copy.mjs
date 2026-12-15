@@ -57,18 +57,22 @@ function lintDeck(enPath, others) {
     // sentence case: after the first word, no Capitalized words except proper nouns and units
     // proper nouns and names that keep their capital in mid-sentence (Beach Day, National Weather Service, Open-Meteo, Google, Supabase...)
     const proper = /^(Open-Meteo(\.com)?|National|Weather|Service|UV|AM|PM|NWS|°F|Leave|Use|Drink|Showing|Connect|Obey|Google|Beach|Day|Agents|Supabase)$/;
+    // A deck may list its own proper nouns and product or button names in _meta.properNouns (new 2026-12-15, for the app, console and pages decks).
+    const extraProper = new Set(en._meta?.properNouns ?? []);
     const words = text.replace(/\{\w+\}/g, "").split(/\s+/).filter(Boolean).slice(1);
     for (const w of words) {
       const bare = w.replace(/[^\p{L}.\-°]/gu, "");
       const core = bare.replace(/\.+$/, ""); // "Google." at the end of a sentence is still Google
       // a capital is fine at the start of a sentence: after . · ( ? or :
-      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(core) &&!/[.·(?:]\s*$/.test(text.slice(0, text.indexOf(w))))
+      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(core) && !extraProper.has(core) && !/[.·(?:]\s*$/.test(text.slice(0, text.indexOf(w))))
         err(enPath, k, `"${w}" looks like Title Case (deck uses sentence case)`);
     }
     if (/^\s|\s$|\s{2}/.test(text)) err(enPath, k, "stray whitespace");
   }
   // required exact strings (D-002, attribution, Google branding)
-  const EXACT = keys.some((k) => k.startsWith("auth.")) ? EXACT_AUTH : EXACT_FORECAST;
+  // _meta.kind picks the exact-string rules: "forecast", "auth", or "console" / "pages" (none). Without it: auth if any key starts with "auth.", else forecast.
+  const kind = en._meta?.kind ?? (keys.some((k) => k.startsWith("auth.")) ? "auth" : "forecast");
+  const EXACT = { forecast: EXACT_FORECAST, auth: EXACT_AUTH }[kind] ?? {};
   for (const [k, v] of Object.entries(EXACT)) if (en[k]?.text !== v) err(enPath, k, `must be exactly "${v}"`);
 
   for (const p of others) {
