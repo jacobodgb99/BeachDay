@@ -8,7 +8,7 @@
 
 | Gate | Verdict |
 |---|---|
-| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO** (re-check 2026-12-15, §5). F-01..F-12 are closed. No blocker. F-13 (§6) is open against the migration, but it is a build-phase file that nobody applies until it is fixed and re-reviewed (§4.1). |
+| **Design phase** (push the docs, `[skip netlify]`, 0 credits) | **GO** (re-check 2026-12-15, §5). F-01..F-12 are closed. No blocker. F-13 (§6) is closed. F-14 (§6) is open against the migration, but it is a build-phase file that nobody applies until it is fixed and re-reviewed (§4.1). |
 | **Build phase** (start writing `supabase/`, `_lib/supabase-auth.ts`, `_lib/auth.ts`, `src/auth/**`) | **Conditional.** See §4.1. |
 | **Commit path** (`CONSOLE_COMMITS_ENABLED="true"` for the first time) | **NO-GO until** the [console rules §11](../console-rules.md) preconditions hold. TH-03 and TH-11 stay **High** until the lead records L2 and L3. See §4.2. |
 
@@ -67,7 +67,7 @@ Format: severity · file:line · risk → fix. No blocker.
 1. The lead accepts D-007 (L1). **Met on 2026-12-14.**
 2. §3 is closed, and D1–D9 are reflected in the owning docs.
 3. Build reviews by Ward, each before merge:
-   - the `supabase/` migration (with the PGlite and pgTAP tests). First pass done in §6; F-13 must be closed and the live checks in §6 run before it is applied to the real project;
+   - the `supabase/` migration (with the PGlite and pgTAP tests). Reviewed in §6: F-13 closed, F-14 open. F-14 must be closed and live checks 1–6 run on a throwaway project before it is applied to the real project;
    - `_lib/supabase-auth.ts` (with the canonical env guard, D6's order and the named constants);
    - `_lib/auth.ts`;
    - `_lib/allowlist.ts` (with `auth/**`);
@@ -134,14 +134,21 @@ What holds up:
 |---|---|---|---|
 | F-13 | Medium | `supabase/migrations/20261214202923_profiles.sql:17–19, 108–150` (Juno) | The header says the self-check aborts if a pre-existing `profiles` table (for example from a starter template) differs from the design, because `create table if not exists` would skip it silently. **It doesn't, for three cases I ran** (PGlite, a pre-existing table, then the migration): `role … default 'super_admin'` (every new sign-up would become `super_admin`), a check constraint that also allows `'admin'` (the `LIKE '%user%super_admin%'` test passes it), and `id` without the foreign key to `auth.users` and `on delete cascade`. In each case the migration **applied** without error. Most of the harness tests still caught these, but the harness doesn't run on the live project; the self-check does. → In the self-check, assert: the `role` column default is exactly `'user'::text`; the check constraint definition is exactly `CHECK ((role = ANY (ARRAY['user'::text, 'super_admin'::text])))`; `id` is the primary key and has a foreign key to `auth.users(id)` with `ON DELETE CASCADE`; the columns are `uuid` and `text NOT NULL`; the trigger `on_auth_user_created` exists on `auth.users` and calls `public.handle_new_user`; `public.handle_new_user` is owned by the table owner (else the trigger's insert is subject to RLS and every sign-up fails); and `MAINTAIN` is not granted to `anon` or `authenticated` (PostgreSQL 17). Add one pre-existing-table case per check to the harness (`PRE_SQL`), each expecting the migration itself to throw. |
 
+**F-13 re-check (2026-12-15): Closed.** Juno's new self-check (`20261214202923_profiles.sql`, step 6) asserts the exact `'user'::text` default, exactly one check constraint with the exact text, `id uuid` primary key with a foreign key to `auth.users(id) on delete cascade`, `role text not null`, the function as `security definer` with `search_path=""` and owned by the table owner, the trigger (after insert, for each row, enabled, calling `handle_new_user`), and no `MAINTAIN` (PostgreSQL 17) for `anon` or `authenticated`. My own probes: the three cases above now **abort** the migration with their own message, and so does a function owned by another role. A later `MAINTAIN` grant is removed by the re-run's `revoke all` before the check, which is right. Juno's harness: 17/17, applied twice 17/17, broken policy fails, `precheck.test.ts` 11/11 (orchestrator's run).
+
+| Id | Sev | Where | Risk → fix |
+|---|---|---|---|
+| F-14 | Medium | `supabase/migrations/20261214202923_profiles.sql`, step 6 (Juno) | Same class as F-13, found while re-checking it. The self-check confirms **our** trigger but not that it is the **only** one. I added a starter-template-style trigger `zz_tpl_role` (after insert on `auth.users`, `security definer`, `update public.profiles set role = raw_user_meta_data->>'role'`) before the migration. The migration **applied**, and a sign-up with metadata `{"role":"super_admin"}` ended as **`super_admin`**: triggers fire in name order, so it runs after ours and overwrites the role (TH-05). → In the self-check, abort unless the only non-internal trigger on `auth.users` is `on_auth_user_created` (`select count(*) from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal` = 1), and unless `public.profiles` has no triggers of its own. Add the case to `precheck.test.ts`. If hosted Supabase turns out to have its own triggers on `auth.users` (live check 6), allow-list those by name instead of counting. |
+
 **To verify on a throwaway Supabase project before the real one** (the shim is not hosted Supabase):
 1. `supabase db push` succeeds, then pgTAP AUTH-RLS-01..16 pass against it.
 2. Table owner and function owner are the same role: `select tableowner from pg_tables where schemaname = 'public' and tablename = 'profiles'` and `select proowner::regrole from pg_proc where proname = 'handle_new_user'`. Then one real email sign-up and one Google sign-up each create a `user` row, with no "Database error saving new user".
 3. For the record (FORCE stays off either way): `select rolbypassrls from pg_roles where rolname = 'postgres'`.
 4. Over the Data API: `GET /rest/v1/profiles` with only the publishable key returns no rows or 401; with a user's token, only that user's row; `PATCH` of `role` with a user's token is refused.
 5. The lead's promotion in the SQL editor works, and `select … where role = 'super_admin'` returns exactly one row.
+6. Triggers on `auth.users` on a fresh hosted project: `select tgname, tgfoid::regproc from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal` lists only `on_auth_user_created` after the migration (input for F-14's check).
 
-Verdict on the migration: **not to be applied until F-13 is fixed** and I re-review it. This does not hold up the design-phase push.
+Verdict on the migration: **not to be applied until F-14 is fixed** and I re-review it (F-13 is closed). Then live checks 1–6 run on a throwaway project before the real one. This does not hold up the design-phase push.
 
 ## Sources
 - Repo: [`threat-model.md`](../threat-model.md), [`console-rules.md`](../console-rules.md), `knowledge/security-expert/docs/supabase-auth-server-facts.md` (redirect matching, `GET /user` session check, `amr`), [`architecture/auth.md`](../../architecture/auth.md).
