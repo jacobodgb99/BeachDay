@@ -1,0 +1,29 @@
+/* Forecast screen: layout for the pieces tokens.css does not define. Tokens only; no raw colours or fixed font names. */
+.plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.update-slot:empty { display: none; }
+.icon--lg { inline-size: 2rem; block-size: 2rem; margin-inline: auto; color: var(--color-link); }
+.forecast-status { color: var(--color-text-secondary); font-size: var(--text-subhead); }
+.picker .btn { justify-self: start; }
+.picker .field__hint:empty { display: none; }
+.score-card .btn--quiet { padding-inline: 0; justify-content: flex-start; margin-block-start: var(--space-1); }
+
+/* loading skeletons reserve the real sizes, so nothing shifts when the forecast arrives */
+.skeleton--ring { inline-size: 8rem; block-size: 8rem; border-radius: 50%; }
+.skeleton--line { block-size: 1.25rem; }
+.skeleton--chip { min-block-size: 8.25rem; border-radius: var(--radius-md); }
+.w-60 { inline-size: 60%; } .w-50 { inline-size: 50%; } .w-40 { inline-size: 40%; }
+.day-strip > li > .skeleton { inline-size: 100%; }
+
+/* hourly details: <details> disclosure with the chart and its table */
+.hourly > summary { display: flex; align-items: center; min-block-size: var(--target-min); cursor: pointer; font-size: var(--text-headline); font-weight: var(--weight-semibold); }
+.hourly[open] > summary { margin-block-end: var(--space-3); }
+.hourly__figure { margin: 0; }
+.hourly__figure figcaption { margin-block-start: var(--space-2); font-size: var(--text-subhead); }
+.hc { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.hc__axis { stroke: var(--color-text-secondary); stroke-width: var(--stroke-control); }
+.hc__bar { fill: var(--score, var(--color-accent)); }
+.hc__value { fill: var(--color-text); font-size: var(--text-footnote); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.hc__hour { fill: var(--color-text-secondary); font-size: var(--text-footnote); }
+.hc__band { fill: var(--color-accent-tint); }
+.hc__band-edge { stroke: var(--color-accent); stroke-width: var(--stroke-control); }
+.hc__band-label { fill: var(--color-text); font-size: var(--text-footnote); font-weight: var(--weight-semibold); }

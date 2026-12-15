@@ -18,7 +18,12 @@ export function countVisit(): number {
 /** Fills `slot` now and whenever the install state changes. `ready()` says whether a forecast has loaded. */
 export function mountInstallCard(slot: HTMLElement, ready: () => boolean): { refresh(): void } {
   const visits = countVisit();
+  let shown = "";
   const render = () => {
+    const s0 = getInstallState();
+    const key = `${ready()}|${s0.standalone}|${s0.showIosHint}|${s0.canPromptInstall}|${readStore(KEYS.installDismissed)}`;
+    if (key === shown) return; // nothing changed: keep the card (and the focus inside it) as it is
+    shown = key;
     slot.replaceChildren();
     if (visits < 2 || !ready()) return;
     const s = getInstallState();

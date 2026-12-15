@@ -1,7 +1,6 @@
 // The forecast screen. Renders from the store; every piece of data text goes in with textContent (src/ui/dom.ts); no HTML strings.
 // Layout and states: docs/design/visual/forecast.md and docs/design/ux/forecast-flows.md. Classes come from src/ui/tokens.css.
-import { distanceKm } from "../../api/openMeteo.ts";
-import { isStale } from "../../api/openMeteo.ts";
+import { distanceKm, isStale } from "../../api/openMeteo.ts";
 import type { Beach, BeachForecast, ScoreResult } from "../../types/forecast.ts";
 import { t } from "../copy.ts";
 import { h, icon, svgEl } from "../dom.ts";
@@ -19,6 +18,7 @@ const COUNTY_ORDER = ["Miami-Dade", "Broward", "Palm Beach", "Monroe", "Collier"
 const prefersReducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const scoreClass = (label: string): string => `score--${label.toLowerCase()}`;
 
+/** Fills <main>. Focuses the picker on a first run (no beach remembered), so there is an obvious place to start. */
 export function mountForecast(main: HTMLElement): void {
   // ── permanent parts (built once, so focus and the live region survive every update) ──
   const heading = h("h1", { class: "sr-only" }, t("app.name"));
@@ -107,7 +107,7 @@ export function mountForecast(main: HTMLElement): void {
     return svg;
   }
 
-  function scoreCard(entry: DayEntry, m: ForecastModel, forecast: BeachForecast, isDefault: boolean): HTMLElement {
+  function scoreCard(entry: DayEntry, m: ForecastModel, isDefault: boolean): HTMLElement {
     const result = entry.score.result;
     const name = dayName(entry.date, m.today);
     const dateText = entry.date === m.today || dayName(entry.date, m.today) === t("day.tomorrow") ? `${weekdayShortOf(entry.date)} ${monthDayOf(entry.date)}` : monthDayOf(entry.date);
@@ -125,7 +125,6 @@ export function mountForecast(main: HTMLElement): void {
         h("div", { class: "score-ring__center" }, h("span", { class: "score-ring__value" }, result ? String(result.score) : "—"), result ? h("span", { class: "score-ring__unit" }, "/ 100") : null)),
       text);
     label.id = "score-title";
-    void forecast;
     return card;
   }
 
@@ -298,7 +297,7 @@ export function mountForecast(main: HTMLElement): void {
         const entry = visible.entries.find((e) => e.date === date) ?? visible.entries[0];
         if (entry) {
           const result = entry.score.result;
-          cardSlot.append(scoreCard(entry, visible, forecast, s.selectedDate === null));
+          cardSlot.append(scoreCard(entry, visible, s.selectedDate === null));
           if (result) {
             const adv = advisoriesBlock(result);
             if (adv) cardSlot.append(adv);
@@ -323,5 +322,5 @@ export function mountForecast(main: HTMLElement): void {
 
   subscribe(render);
   render();
-  select.focus({ preventScroll: true }); // first run: the picker is where to start; a returning visitor's focus is unaffected by a closed select
+  if (getState().beachId === null) select.focus({ preventScroll: true });
 }

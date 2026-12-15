@@ -176,6 +176,32 @@ export interface JobStatus {
   readonly error: JobFailureCode | null;  // set only when state is "failed"
 }
 
+/** GET /api/jobs[?agentId=] → 200: the caller's recent jobs, newest first, at most 20. */
+export type JobsResponse = readonly JobStatus[];
+
+// ─── Credit budget: GET /api/budget → 200 BudgetStatus · POST /api/budget BudgetUpdate → 200 BudgetStatus ──
+// Feeds Approve check #8 and its double-confirm (D-004). Formula: netlify/functions/_lib/credits.ts (Otto).
+
+/** ok: approve · confirm: ask twice (below confirmBelow) · refuse: below minCredits · unknown: no fresh baseline, refuse. */
+export type BudgetState = "ok" | "confirm" | "refuse" | "unknown";
+
+export interface BudgetStatus {
+  readonly monthlyCredits: number;                                                   // 300 on Free
+  readonly baseline: { readonly creditsUsed: number; readonly setAt: string } | null; // last value the lead entered; setAt ISO UTC
+  readonly baselineExpiresAt: string | null;                                         // ISO UTC; after it the estimate is unknown
+  readonly commitsSince: number;                                                     // production deploys since the baseline
+  readonly jobsSince: number;                                                        // background jobs since the baseline
+  readonly estimateLeft: number | null;                                              // null = unknown, counts as too low
+  readonly state: BudgetState;
+  readonly minCredits: number;                                                       // 30: refuse below
+  readonly confirmBelow: number;                                                     // 60: second confirmation below
+}
+
+/** The lead copies "credits used" from Netlify's usage page. Integer 0–monthlyCredits, else 400 invalid_request. */
+export interface BudgetUpdate {
+  readonly creditsUsed: number;
+}
+
 // ─── Proposals ──────────────────────────────────────────────────────────────
 // GET  /api/proposals/{id}          → 200 Proposal
 // POST /api/proposals/{id}/approve  → 200 ApproveResult   (body ApproveRequest)

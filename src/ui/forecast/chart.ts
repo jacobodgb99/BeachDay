@@ -7,7 +7,7 @@ import { t } from "../copy.ts";
 import { h, nextId, svgEl } from "../dom.ts";
 import { fmtF, fmtFeet, fmtMph, fmtPct, hourLabel, windowEndLabel } from "../format.ts";
 
-const W = 360;
+const W = 330;
 const BASE = 150; // y of the zero line (the axis starts at zero)
 const TOP = 34; // y of a score of 100
 const PAD = 8;
@@ -32,7 +32,7 @@ function bars(hours: readonly HourScore[], dayScore: DayScore, labelId: string):
   const n = hours.length;
   const slot = (W - 2 * PAD) / n;
   const y = (score: number): number => BASE - (Math.max(0, Math.min(100, score)) / 100) * (BASE - TOP);
-  const svg = svgEl("svg", { class: "hc", viewBox: `0 0 ${W} 186`, role: "img", "aria-labelledby": labelId, focusable: "false" });
+  const svg = svgEl("svg", { class: "hc", viewBox: `0 0 ${W} 180`, role: "img", "aria-labelledby": labelId, focusable: "false" });
 
   const result = dayScore.result;
   if (result) {
