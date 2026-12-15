@@ -16,7 +16,7 @@ afterAll(stopBlobs);
 afterEach(async () => { await r?.close(); });
 
 async function setCreditsUsed(n: number) {
-  const res = await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: n } }));
+  const res = await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: n } }), ctx());
   return body(res);
 }
 const getProposal = async (id: string) => body(await proposals(request(`/api/proposals/${id}`, { token: await leadToken(r) }), ctx({ id })));
@@ -36,7 +36,7 @@ async function ready() {
 describe("POST /api/proposals/{id}/approve", () => {
   it("#8: unknown credit estimate (no baseline) → 409 credit_budget_low, proposal stays pending, no GitHub call", async () => {
     const { id, hash, ghBefore } = await ready();
-    expect((await body(await budget(request("/api/budget", { token: await leadToken(r) })))).state).toBe("unknown");
+    expect((await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()))).state).toBe("unknown");
     const res = await approve(id, hash);
     expect(res.status).toBe(409);
     expect(await body(res)).toEqual({ error: "credit_budget_low" });
@@ -69,7 +69,7 @@ describe("POST /api/proposals/{id}/approve", () => {
     expect(r.gh.files()["src/ui/strings.ts"]).toBe(NEW_SAFETY);
     expect(r.gh.files()["README.md"]).toBe("# Beach Day\n");
     expect(writesAndApproveReads(ghBefore)).toEqual([
-      "GET /git/ref/heads/main", "GET /git/commits/" + r.gh.c0, "POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/main",
+      "GET /git/ref/heads/main", "GET /git/commits/" + r.gh.c0, `GET /git/trees/${r.gh.commits.get(r.gh.c0)!.tree}?recursive=1`, "POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/main",
     ]);
     expect(r.gh.state.maxInFlight).toBe(1);                                          // serial
     expect(r.gh.state.tokens.slice(ghBefore).every((t) => t === "Bearer test-pat")).toBe(true);   // the write token, only here
@@ -83,7 +83,7 @@ describe("POST /api/proposals/{id}/approve", () => {
     await setCreditsUsed(45);
     r.clock.ms += 1000;
     expect((await approve(id, hash)).status).toBe(200);
-    const after = await body(await budget(request("/api/budget", { token: await leadToken(r) })));
+    const after = await body(await budget(request("/api/budget", { token: await leadToken(r) }), ctx()));
     expect(after).toMatchObject({ commitsSince: 1, estimateLeft: 300 - 45 - 15 });
   });
 
@@ -159,6 +159,46 @@ describe("POST /api/proposals/{id}/approve", () => {
     expect((await approve(id, diffHash(secret))).status).toBe(422);
     expect((await getProposal(id)).status).toBe("pending");
     expect(writesAndApproveReads(ghBefore)).toEqual([]);
+  });
+
+  it("defence in depth: a path that is an existing folder, or sits under an existing file, → 422 proposal_invalid, no tree written", async () => {
+    const { id } = await ready();
+    await setCreditsUsed(0);
+    const s = store("proposals");
+    const stored = (await s.get(id, { type: "json" })) as any;
+    for (const path of ["src/ui", "src/ui/strings.ts/extra.ts"]) {     // src/ui is a folder in the base tree; strings.ts is a file
+      const tampered = { ...stored, status: "pending", files: [{ path, action: "create", content: "x\n" }] };
+      await s.setJSON(id, tampered);
+      r.clock.ms += 300_000;
+      const before = r.gh.state.log.length;
+      const res = await approve(id, diffHash(tampered));
+      expect(res.status, path).toBe(422);
+      expect(await body(res)).toEqual({ error: "proposal_invalid" });
+      expect(r.gh.state.log.slice(before).filter((l) => !l.startsWith("GET ")), path).toEqual([]);
+      expect(["failed", "pending"]).toContain((await getProposal(id)).status);   // pending if the allow-list already refuses it (#11)
+    }
+    expect(r.gh.consoleCommits()).toHaveLength(0);
+  });
+
+  it("a truncated base-tree listing can't be checked → refused (fail closed), nothing written", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    r.gh.state.treeTruncated = true;
+    const res = await approve(id, hash);
+    expect(await body(res)).toEqual({ error: "proposal_invalid" });
+    expect(r.gh.state.log.filter((l) => !l.startsWith("GET "))).toEqual([]);
+    expect(r.gh.consoleCommits()).toHaveLength(0);
+  });
+
+  it("POST /api/budget needs the approve-level guard: a sign-in older than 600 s → 401 reauth_required, baseline unchanged", async () => {
+    r = await rig();
+    const nowS = Math.floor(r.clock.ms / 1000);
+    const stale = await leadToken(r, { amr: [{ method: "password", timestamp: nowS - 601 }] });
+    const res = await budget(request("/api/budget", { method: "POST", token: stale, body: { creditsUsed: 0 } }), ctx());
+    expect(res.status).toBe(401);
+    expect(await body(res)).toEqual({ error: "reauth_required" });
+    expect((await body(await budget(request("/api/budget", { token: stale }), ctx()))).state).toBe("unknown");   // GET stays standard
+    expect((await budget(request("/api/budget", { method: "POST", token: await leadToken(r), body: { creditsUsed: 0 } }), ctx({}, "deploy-preview"))).status).toBe(403);
   });
 
   it("GitHub fails after the claim → 502 commit_failed, status failed (main re-read first)", async () => {

@@ -138,6 +138,30 @@ export function commitMessage(p: CommitInput): string {
   return `agent(${p.agentName}): ${summary}\n\nProposal: ${p.id}\nApproved-via: Beach Day Agent Console`;
 }
 
+/** A proposed path collides with the base tree's shape (a folder, a submodule, or a file used as a folder). Nothing was written. */
+export class PathConflictError extends Error {}
+
+/**
+ * Defence in depth beside the allow-list (Juno's review): a tree entry whose path is an existing directory (or submodule)
+ * in main would replace that whole folder, and a path under an existing file would turn the file into a folder. Both are
+ * refused before any write. A truncated tree listing can't be checked, so it is refused too (fail closed).
+ */
+export async function assertNoPathConflicts(cfg: GhConfig, baseTree: string, paths: readonly string[]): Promise<void> {
+  const r = await gh<{ tree?: { path?: unknown; type?: unknown }[]; truncated?: unknown }>(cfg, "GET", `/git/trees/${baseTree}?recursive=1`);
+  if (r.truncated === true) throw new PathConflictError("base tree listing truncated");
+  const type = new Map<string, string>();
+  for (const e of r.tree ?? []) if (typeof e.path === "string" && typeof e.type === "string") type.set(e.path, e.type);
+  for (const path of paths) {
+    const own = type.get(path);
+    if (own !== undefined && own !== "blob") throw new PathConflictError("path is an existing directory or submodule");
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const parent = type.get(parts.slice(0, i).join("/"));
+      if (parent !== undefined && parent !== "tree") throw new PathConflictError("a parent of the path is a file or submodule");
+    }
+  }
+}
+
 /**
  * ONE commit on main with the Git Data API, fast-forward only (D-003):
  * ref → commit → tree (base_tree) → commit (parents: [head]) → PATCH ref { force: false }.
@@ -158,6 +182,7 @@ export async function commitProposal(cfg: GhConfig, p: CommitInput): Promise<{ c
     const commit = await gh<{ tree?: { sha?: unknown } }>(cfg, "GET", `/git/commits/${head}`);
     const baseTree = commit.tree?.sha;
     if (typeof baseTree !== "string") throw new GitHubError(502, "unexpected commit shape");
+    await assertNoPathConflicts(cfg, baseTree, p.files.map((f) => f.path));
     const tree = await gh<{ sha: string }>(cfg, "POST", "/git/trees", {
       base_tree: baseTree,
       tree: p.files.map((f) => f.action === "delete"

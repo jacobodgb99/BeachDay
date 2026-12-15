@@ -26,7 +26,7 @@ const JID = `j_${"b".repeat(32)}`;
 export const ROUTES: Route[] = [
   { name: "GET /api/agents", file: "agents.mts", handler: agents, method: "GET", path: "/api/agents", params: {} },
   { name: "GET /api/budget", file: "budget.mts", handler: budget, method: "GET", path: "/api/budget", params: {} },
-  { name: "POST /api/budget", file: "budget.mts", handler: budget, method: "POST", path: "/api/budget", params: {}, body: { creditsUsed: 10 } },
+  { name: "POST /api/budget", file: "budget.mts", handler: budget, method: "POST", path: "/api/budget", params: {}, body: { creditsUsed: 10 }, approve: true },
   { name: "POST /api/chat", file: "chat.mts", handler: chat, method: "POST", path: "/api/chat", params: {}, body: { agentId: "nope", conversationId: null, text: "hi" } },
   { name: "POST /api/jobs", file: "jobs.mts", handler: jobs, method: "POST", path: "/api/jobs", params: {}, body: { agentId: "nope", instruction: "x" } },
   { name: "GET /api/jobs", file: "jobs.mts", handler: jobs, method: "GET", path: "/api/jobs?agentId=qa-engineer", params: {} },
@@ -153,12 +153,12 @@ describe.each(ROUTES)("$name", (route) => {
   });
 });
 
-describe("Approve-only gate order (#1–#3 before the token; review D6)", () => {
-  const approve = ROUTES.find((x) => x.approve)!;
+// Approve and POST /api/budget (the baseline feeds Approve check #8; Juno's review) share the approve-level guard.
+describe.each(ROUTES.filter((x) => x.approve))("Approve-level gate order (#1–#3 before the token; review D6): $name", (approve) => {
 
   it("Deploy Preview with NO token → 403 not_production, zero Supabase/GitHub calls (AUTH-APR-05)", async () => {
     r = await rig();
-    const res = await proposals(request(approve.path, { method: "POST", body: approve.body }), ctx(approve.params, "deploy-preview"));
+    const res = await approve.handler(request(approve.path, { method: "POST", body: approve.body }), ctx(approve.params, "deploy-preview"));
     await expectRefusal(res, 403, "not_production");
     expect(r.outbound()).toEqual({ claude: 0, github: 0, supabase: 0 });
   });
@@ -174,7 +174,7 @@ describe("Approve-only gate order (#1–#3 before the token; review D6)", () => 
 
   it("x-job-mac beats everything except the env guard (#1)", async () => {
     r = await rig();
-    const res = await proposals(request(approve.path, { method: "POST", body: approve.body, headers: { "x-job-mac": "m" } }), ctx(approve.params, "deploy-preview"));
+    const res = await approve.handler(request(approve.path, { method: "POST", body: approve.body, headers: { "x-job-mac": "m" } }), ctx(approve.params, "deploy-preview"));
     await expectRefusal(res, 403, "job_mac_not_accepted");
   });
 

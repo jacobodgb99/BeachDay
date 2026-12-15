@@ -85,7 +85,7 @@ describe("paths: the deny list (console rules §3), deny wins over allow", () =>
     "public/console/index.html", "public/console.html", "public/auth/callback/index.html", "public/auth.html",
     "public/api/agents", "public/.well-known/assetlinks.json", "public/.well-known/apple-app-site-association",
     // the console, sign-in, migrations, contracts
-    "console/index.html", "console/app.js", "src/console/approve.ts", "src/auth/client.ts", "src/auth/config.ts",
+    "console/index.html", "console/app.js", "src/console/approve.ts", "src/auth/client.ts", "src/auth/config.ts", "src/ui/auth/landing.ts", "src/ui/auth/view.ts",
     "auth/index.html", "auth/confirm/index.html", "supabase/migrations/0001_profiles.sql", "src/types/auth.ts",
     "src/types/console.ts",
     // the rules and their tests
@@ -114,7 +114,7 @@ describe("paths: the deny list (console rules §3), deny wins over allow", () =>
 
 describe("paths: what agents may change", () => {
   test.each([
-    "src/score/score.ts", "src/ui/a/b/c.ts", "src/ui/auth/sign-in.ts", "src/types/forecast.ts", "src/api/open-meteo.ts",
+    "src/score/score.ts", "src/ui/a/b/c.ts", "src/ui/authority.ts", "src/types/forecast.ts", "src/api/open-meteo.ts",
     "public/data/beaches.json", "public/icons/icon.svg", "public/offline.html", "tests/e2e/a.spec.ts",
     "tests/unit/score/score.test.ts", "docs/x.md", "docs/design/ux/auth-flows.md", "docs/plan/build-plan.md", "index.html",
     "README.md", "src/ui/.eslintrc.json", "src/ui/a.b.c.ts", "src/ui/_partial.ts", "src/ui/-x.ts",
@@ -122,8 +122,41 @@ describe("paths: what agents may change", () => {
 
   test.each([
     "knowledge/security-expert/docs/x.md", "how-it-works/index.html", "console.html", "main.ts", "LICENSE", "readme.md",
-    "Index.html", "srcx/a.ts", "src", "docs", "netlify",
+    "Index.html", "srcx/a.ts",
   ])("%s is not on the allow-list", path => expect(checkPath(path)).toBe("path_not_allowed"));
+});
+
+describe("paths: folders that hold denied paths are denied (Juno, wave 3)", () => {
+  // A tree entry for a folder path (delete, or a create that replaces the folder with a file) would remove everything
+  // under it, so the folder of every deny glob, and every folder above a denied file, is denied.
+  const folders = [
+    "src/auth", "src/ui/auth", "src/console", "src/pwa", "public/auth", "public/api", "public/console", "public/.well-known",
+    "docs/security", "docs/security/reviews", "tests/security", "tests/unit/security", "tests/auth", "supabase",
+    "supabase/migrations", "netlify", "netlify/functions", "netlify/functions/_lib", "console", "auth", ".claude", ".github",
+    "scripts", "src/types", "src/ui", "tests/unit", "src", "docs", "public", "tests", "src/ui/.git", "src/.vscode", "Src/Auth",
+  ];
+  test.each(folders)("%s is denied", path => {
+    expect(checkPath(path)).toBe("path_denied");
+    for (const action of ["delete", "create", "update"] as const) {
+      const f = action === "delete" ? { path, action } : { path, action, content: "x" };
+      expect(codes(validateProposalFiles([f])), `${action} ${path}`).toEqual(["path_denied"]);
+    }
+  });
+  test.each(["src/auth/", "docs/security/", "src/types/"])("%s with a trailing slash is refused", path =>
+    expect(checkPath(path)).toBe("path_not_normalised"));
+  test("folders that hold no denied path stay allowed", () => {
+    for (const p of ["src/ui/forecast", "src/score", "src/api", "src/copy", "public/data", "public/icons", "tests/e2e", "tests/unit/score", "docs/design", "docs/plan"])
+      expect(checkPath(p), p).toBeNull();
+  });
+  test("every DENY folder glob also denies the folder itself", () => {
+    let n = 0;
+    for (const g of DENY) {
+      if (!g.endsWith("/**") || g.startsWith("**/")) continue;
+      n++;
+      expect(checkPath(g.slice(0, -3)), g).toBe("path_denied");
+    }
+    expect(n).toBeGreaterThan(15);
+  });
 });
 
 describe("shape and limits", () => {
@@ -351,8 +384,8 @@ describe("red flags: shown, never blocking (RedFlagKind)", () => {
       "fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}`)",
       "fetch('https://marine-api.open-meteo.com/v1/marine')",
       "fetch('https://geocoding-api.open-meteo.com/v1/search')",
-      "a.href = beach.nwsSurfZoneUrl; // https://forecast.weather.gov/MapClick.php",
-      "'https://www.weather.gov/safety/ripcurrent'",
+      "const forecastPage = 'https://forecast.weather.gov/MapClick.php';",
+      "const office = 'https://www.weather.gov/mfl/';",
       "'https://api.open-meteo.com.:443/v1/forecast'",
       "'https://user@api.open-meteo.com/v1/forecast'",                            // userinfo, host is still ours
       "document.createElementNS('http://www.w3.org/2000/svg', 'svg')",
@@ -361,7 +394,7 @@ describe("red flags: shown, never blocking (RedFlagKind)", () => {
       "history.replaceState(null, '', '/');",
       "const isWindow = typeof window !== 'undefined';",
     ].join("\n");
-    expect(kinds("src/ui/x.ts", clean)).toEqual([]);
+    expect(kinds("src/ui/x.ts", clean)).toEqual(["safety_copy"]);   // the weather.gov lines are safety links, nothing else
   });
 
   test("new_script and external_host count only what is new when oldContent is given", () => {
@@ -376,7 +409,7 @@ describe("red flags: shown, never blocking (RedFlagKind)", () => {
 
   test("prose (.md, .txt) raises no flags; JSON, HTML, SVG and CSS do", () => {
     expect(kinds("docs/a.md", "localStorage, eval(x), https://evil.example, supabase")).toEqual([]);
-    expect(kinds("public/data/beaches.json", '{"nwsSurfZoneUrl":"https://evil.example/rip"}')).toEqual(["external_host"]);
+    expect(kinds("public/data/beaches.json", '{"nwsSurfZoneUrl":"https://evil.example/rip"}')).toEqual(["safety_copy", "external_host"]);
     expect(kinds("public/icons/x.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>x</script></svg>")).toEqual(["new_script"]);
     expect(kinds("src/ui/x.css", "@import url(https://evil.example/x.css);")).toEqual(["external_host"]);
   });
@@ -386,6 +419,46 @@ describe("red flags: shown, never blocking (RedFlagKind)", () => {
     const r = validateProposalFiles([{ path: "src/ui/x.ts", action: "update", content: "eval(x); 'sb_secret_FAKEnotreal1234'" }]);
     expect(r.ok).toBe(false);
     expect(r.redFlags).toEqual([{ path: "src/ui/x.ts", kind: "dynamic_code" }]);
+  });
+});
+
+describe("red flags: safety_copy and runs_locally", () => {
+  test("safety_copy: any changed, added or removed line naming D-002 wording or the NWS link", () => {
+    const old = '{"lifeguard":"Swim near a lifeguard and obey beach flags","rip":"Official rip current forecast (National Weather Service)"}\n{"title":"Beach Day"}';
+    expect(kinds("src/copy/app.en.json", old + "\n{\"x\":1}", old)).toEqual([]);                      // safety lines unchanged
+    expect(kinds("src/copy/app.en.json", old.replace("obey beach flags", "have fun"), old)).toEqual(["safety_copy"]);
+    expect(kinds("src/copy/app.en.json", '{"title":"Beach Day"}', old)).toEqual(["safety_copy"]);   // removed
+    expect(kinds("src/ui/day.ts", "el.textContent = 'Safe to swim today';", "")).toEqual(["safety_copy"]);
+    expect(kinds("public/data/beaches.json", '"nwsSurfZoneUrl": "https://forecast.weather.gov/x"', '"nwsSurfZoneUrl": "https://forecast.weather.gov/y"')).toEqual(["safety_copy"]);
+    expect(kinds("src/score/caps.ts", "// Lightning risk: leave the beach when you hear thunder")).toEqual(["safety_copy"]);
+    expect(kinds("src/ui/x.ts", "el.textContent = score;")).toEqual([]);
+  });
+
+  test("safety_copy on a delete, when the stored proposal carries oldContent", () => {
+    const del = (oldContent?: string) => validateProposalFiles([{ path: "src/ui/safety.ts", action: "delete", ...(oldContent === undefined ? {} : { oldContent }) }]);
+    expect(del("export const LIFEGUARD = 'Swim near a lifeguard and obey beach flags';").redFlags).toEqual([{ path: "src/ui/safety.ts", kind: "safety_copy" }]);
+    expect(del("export const x = 1;").redFlags).toEqual([]);
+    expect(del().redFlags).toEqual([]);
+    expect(del("export const LIFEGUARD = 'lifeguard';").ok).toBe(true);
+  });
+
+  test.each([
+    ["tests/unit/score/x.test.ts", "expect(1).toBe(1);"],
+    ["tests/e2e/a.spec.ts", "test('x', () => {});"],
+    ["src/ui/x.ts", "import { execSync } from 'node:child_process';"],
+    ["src/ui/x.ts", "const fs = require('fs');"],
+    ["src/ui/x.ts", "process.exit(1)"],
+    ["src/pwa-ish.ts", "await reg.periodicSync.register('x')"],
+    ["src/ui/x.ts", "navigator.registerProtocolHandler('web+beach', '/?u=%s')"],
+    ["src/ui/x.ts", "await reg.pushManager.subscribe(opts)"],
+  ])("runs_locally: %s %s", (path, content) => {
+    expect(kinds(path, content)).toContain("runs_locally");
+    expect(one(path, content).ok).toBe(true);
+  });
+
+  test("runs_locally is not raised for ordinary browser code or docs", () => {
+    expect(kinds("src/ui/x.ts", "import { scoreDay } from '../score/score.ts'; el.textContent = 'x';")).toEqual([]);
+    expect(kinds("docs/testing.md", "run node:test and require('x')")).toEqual([]);
   });
 });
 

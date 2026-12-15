@@ -1,0 +1,8 @@
+/* Sign-in screens. Tokens only (docs/design/visual/auth.md). */
+.auth-alert:empty { display: none; }
+.auth-card { padding: var(--space-6); }
+.auth-card .stack, .sheet__body .stack { --stack-gap: var(--space-4); }
+.auth-card > h1 { margin-block-end: var(--space-4); }
+.field__error[hidden] { display: none; }
+.link-action { justify-content: flex-start; padding-inline: 0; }
+.banner__actions .btn { flex: 0 1 auto; }

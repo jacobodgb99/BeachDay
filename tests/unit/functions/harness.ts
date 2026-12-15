@@ -104,7 +104,7 @@ export function fakeGitHub(initial: Record<string, string>) {
   const commits = new Map<string, { tree: string; parents: string[]; message: string }>();
   const t0 = sha1(JSON.stringify(initial)); trees.set(t0, { ...initial });
   const c0 = sha1("c0" + t0); commits.set(c0, { tree: t0, parents: [], message: "init" });
-  const state = { main: c0, inFlight: 0, maxInFlight: 0, log: [] as string[], tokens: [] as string[], failNext: new Map<string, number>(), patchLandsThenFails: false };
+  const state = { main: c0, inFlight: 0, maxInFlight: 0, log: [] as string[], tokens: [] as string[], failNext: new Map<string, number>(), patchLandsThenFails: false, treeTruncated: false };
   const isAncestor = (anc: string, of: string): boolean => of === anc || (commits.get(of)?.parents ?? []).some((p) => isAncestor(anc, p));
   const files = (commit = state.main) => trees.get(commits.get(commit)!.tree)!;
   const treeOf = (shaOrCommit: string) => trees.get(shaOrCommit) ?? trees.get(commits.get(shaOrCommit)?.tree ?? "");
@@ -129,7 +129,10 @@ export function fakeGitHub(initial: Record<string, string>) {
     }
     if (req.method === "GET" && path.startsWith("/git/trees/")) {
       const t = treeOf(path.split("/").pop()!);
-      return t ? json(200, { tree: Object.keys(t).map((p) => ({ path: p, type: "blob", mode: "100644" })), truncated: false }) : json(404, {});
+      if (!t) return json(404, {});
+      const dirs = new Set<string>();
+      for (const p of Object.keys(t)) { const parts = p.split("/"); for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/")); }
+      return json(200, { tree: [...[...dirs].map((p) => ({ path: p, type: "tree", mode: "040000" })), ...Object.keys(t).map((p) => ({ path: p, type: "blob", mode: "100644" }))], truncated: state.treeTruncated });
     }
     if (req.method === "GET" && path.startsWith("/contents/")) {
       const p = decodeURIComponent(path.slice("/contents/".length));

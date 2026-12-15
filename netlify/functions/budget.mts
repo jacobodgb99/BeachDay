@@ -1,7 +1,8 @@
 // GET  /api/budget → 200 BudgetStatus (credit estimate used by Approve check #8, D-004)
 // POST /api/budget {creditsUsed} → 200 BudgetStatus: the lead records "credits used" from Netlify's usage page.
-// Design and formula: _lib/credits.ts. Standard guard, super_admin, Blobs counter 30/min (no platform rule left).
-import type { Config } from "@netlify/functions";
+// Design and formula: _lib/credits.ts. GET: standard guard. POST: the APPROVE guard (production, kill switch, a sign-in within
+// 600 s and getUser), because the baseline feeds Approve check #8 (Juno's review). Blobs counter 30/min (no platform rule left).
+import type { Config, Context } from "@netlify/functions";
 import type { BudgetUpdate } from "../../src/types/console.ts";
 import { createGuard } from "./_lib/auth.ts";
 import { audit } from "./_lib/blobs.ts";
@@ -11,8 +12,10 @@ import { hit, LIMITS } from "./_lib/ratelimit.ts";
 
 const guard = createGuard(["GET", "HEAD", "POST"], "budget");
 
-export default async (req: Request): Promise<Response> => {
-  const caller = await guard(req, "standard");
+export default async (req: Request, context: Context): Promise<Response> => {
+  const caller = req.method === "POST"
+    ? await guard(req, "approve", { deployContext: context.deploy?.context ?? "" })
+    : await guard(req, "standard");
   if (caller instanceof Response) return caller;
   if (!(await hit("budget", caller.userId, LIMITS.budgetPerMin))) return apiError("rate_limited");
 

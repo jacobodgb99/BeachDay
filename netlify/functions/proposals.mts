@@ -19,7 +19,7 @@ import { createGuard } from "./_lib/auth.ts";
 import { audit, readWithEtag, store } from "./_lib/blobs.ts";
 import { creditEstimate, MIN_CREDITS, recordCommit } from "./_lib/credits.ts";
 import { deps } from "./_lib/deps.ts";
-import { commitProposal, findCommitForProposal, ghConfig, GitHubError, StaleError, type CommitFile, type GhConfig } from "./_lib/github.ts";
+import { commitProposal, findCommitForProposal, ghConfig, GitHubError, PathConflictError, StaleError, type CommitFile, type GhConfig } from "./_lib/github.ts";
 import { apiError, json, log, readJsonObject } from "./_lib/http.ts";
 import { diffHash, diffHashMatches, PROPOSAL_ID, publicProposal, revalidate, type StoredProposal } from "./_lib/proposals.ts";
 import { hit, LIMITS } from "./_lib/ratelimit.ts";
@@ -114,6 +114,13 @@ async function approve(req: Request, id: string, deployContext: string): Promise
       await audit({ action: "approve", outcome: "proposal_stale", ...base });
       log({ route: "approve", status: 409, code: "proposal_stale", proposal: id });
       return apiError("proposal_stale");
+    }
+    if (err instanceof PathConflictError) {
+      // Refused before any write (a path is an existing folder or sits under a file): nothing to look for on main.
+      await settle(id, "failed");
+      await audit({ action: "approve", outcome: "proposal_invalid", stage: "tree", ...base });
+      log({ route: "approve", status: 422, code: "proposal_invalid", stage: "tree", proposal: id });
+      return apiError("proposal_invalid");
     }
     // Ambiguous failure (timeout, 5xx): the commit may have landed. Re-read main before calling it failed.
     const status = err instanceof GitHubError ? err.status : 0;

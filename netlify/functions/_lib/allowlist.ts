@@ -26,7 +26,8 @@
 //   2. Path (checkPath): string, 1–200 chars, ASCII letters, digits, ".", "_", "-" and "/" only (so no %-encoding,
 //      spaces, Unicode look-alikes, ":", "~", "\" or control characters); relative; no "." or ".." segment, no empty
 //      segment or trailing "/"; no segment ending in "." and no Windows device name (both alias other files on
-//      Windows checkouts). Then DENY (matched case-insensitively, so `Src/Auth/x.ts` and `.GIT/config` are still
+//      Windows checkouts). A path that is a folder holding a denied path ("src/auth", "src/types") is denied too, since
+//      a tree entry there would replace or delete the whole folder. Then DENY (matched case-insensitively, so `Src/Auth/x.ts` and `.GIT/config` are still
 //      denied on case-insensitive checkouts) wins over ALLOW (case-sensitive). No path twice (ignoring case), and no
 //      path that is a directory of another one in the same proposal.
 //   3. Content (checkContent), create/update only: ≤ 200 KB UTF-8; text only (no NUL or other control characters
@@ -35,8 +36,10 @@
 //      sb_secret_, any JWT whose payload says service_role); no process.env / Netlify.env in browser code
 //      (src/**, public/**, index.html); never the Supabase session storage key (sb-<ref>-auth-token,
 //      …-code-verifier), which only src/auth/** (deny-listed) may name.
-//   4. Red flags (findRedFlags), create/update only, every file except .md/.txt: see RED_FLAG_RULES below for the exact
-//      patterns behind each RedFlagKind (storage, supabase, navigation, dynamic_code, new_script, external_host).
+//   4. Red flags (findRedFlags), every created/updated file except .md/.txt: safety_copy (a line naming D-002 safety
+//      wording or the NWS link was added, removed or changed; also a delete of such a file when oldContent is given),
+//      runs_locally (tests/** code, Node/runtime APIs, persistent registrations), then RED_FLAG_RULES (storage,
+//      supabase, navigation, dynamic_code, new_script) and external_host. Order in the result: that order.
 //
 // Why each DENY entry exists: console rules §3. Sources: OWASP LLM Prompt Injection Prevention Cheat Sheet ("enforce
 // permissions at the tool boundary", "Re-check authorization for every action at execution time"),
@@ -71,6 +74,9 @@ export const DENY: readonly string[] = [
   // Sign-in code and pages (tokens, PKCE verifiers, one-time codes), migrations and RLS (D-007). auth/** is the Vite
   // entry for the /auth/ pages (review D5).
   "src/auth/**", "auth/**", "supabase/**",
+  // The sign-in screens: auth/index.html loads src/ui/auth/landing.ts, which handles ?code=, token_hash and the
+  // recovery session (wave-3 review F-01). The rest of that page's import graph is still agent-editable: see F-01.
+  "src/ui/auth/**",
   // The contracts Functions compile against: loosening them weakens the compile-time checks on the guard and routes.
   "src/types/auth.ts", "src/types/console.ts",
   // The rules and the tests that enforce them.
@@ -121,6 +127,20 @@ const globToRe = (glob: string, flags: string): RegExp =>
 
 const ALLOW_RE: readonly RegExp[] = ALLOW.map(g => globToRe(g, ""));
 const DENY_RE: readonly RegExp[] = DENY.map(g => globToRe(g, "i")); // case-insensitive: deny wins on any casing
+// The literal directory part of each DENY glob (before the first "*"), lower-cased: "src/types/auth.ts" → "src/types/".
+const DENY_LITERAL_PREFIXES: readonly string[] = DENY.map(g => g.split("*")[0]!.toLowerCase());
+
+/**
+ * True when `path` is denied itself, or could be a FOLDER that holds a denied path (Juno, wave 3). A git tree entry for
+ * "src/auth" (delete, or a create that replaces the folder with a file) would remove everything under it, so a path is
+ * denied when a DENY glob matches something inside it ("src/auth" + "/x" matches "src/auth/**") or a DENY glob's
+ * literal part lies below it ("src/types" holds "src/types/auth.ts"; "tests/unit" holds "tests/unit/security/**").
+ */
+function isDenied(path: string): boolean {
+  const lower = path.toLowerCase();
+  return DENY_RE.some(re => re.test(path) || re.test(`${path}/x`)) ||
+    DENY_LITERAL_PREFIXES.some(prefix => prefix.startsWith(`${lower}/`));
+}
 
 // ─── Paths ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -141,7 +161,7 @@ export function checkPath(raw: unknown): AllowlistViolationCode | null {
   if (segments.some(s => s === "." || s === "..")) return "path_dot_segment";
   if (segments.some(s => s === "")) return "path_not_normalised";          // "a//b", "a/", leading "/" handled above
   if (segments.some(s => s.endsWith(".") || WINDOWS_DEVICE.test(s))) return "path_reserved_name";
-  if (DENY_RE.some(re => re.test(raw))) return "path_denied";              // deny wins over allow
+  if (isDenied(raw)) return "path_denied";                                   // deny wins over allow, also for folders
   if (!ALLOW_RE.some(re => re.test(raw))) return "path_not_allowed";
   return null;
 }
@@ -221,6 +241,28 @@ const RED_FLAG_RULES: readonly (readonly [RedFlagKind, RegExp])[] = [
   ["new_script", /<script\b[^>]{0,300}>?|<(?:iframe|frame|object|embed|portal|base)\b[^>]{0,300}>?|\bimportScripts\s*\([^)]{0,300}\)?|\bnew\s+(?:Shared)?Worker\s*\([^)]{0,300}\)?|\bserviceWorker\s*\.\s*register\s*\([^)]{0,300}\)?|\bcreateElement\s*\(\s*["'`](?:script|iframe|frame|object|embed)["'`]|<link\b[^>]{0,300}\brel\s*=\s*["']?(?:modulepreload|preload|prefetch|manifest|import)[^>]{0,300}>?|\baddModule\s*\(/gi],
 ];
 
+// D-002 safety wording and the things it links to. A change to any line that names one of these is a red flag.
+const SAFETY_TERMS = /safe to swim|safe for swimming|rip current|lifeguard|beach flag|double red|purple flag|red flag|weather\.gov|National Weather Service|\bNWS\b|nwsSurfZoneUrl|lightning|thunder|high surf|heat advisory|dangerous swimming|UV index/i;
+
+/** Trimmed lines that name a safety term. */
+function safetyLines(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const line of text.split(/\r?\n/)) if (line.length <= 2000 && SAFETY_TERMS.test(line)) out.add(line.trim());
+  return out;
+}
+
+/** True when the safety lines differ (added, removed or changed). Without old content, any safety line counts. */
+function touchesSafetyCopy(content: string | null, oldContent: string | undefined): boolean {
+  const now = content === null ? new Set<string>() : safetyLines(content);
+  if (oldContent === undefined) return now.size > 0;
+  const before = safetyLines(oldContent);
+  return now.size !== before.size || [...now].some(l => !before.has(l));
+}
+
+// Code that runs outside a page view: everything under tests/** (run on developer machines and in CI, where real
+// credentials sit in the environment), and Node or runtime APIs, persistent registrations or background work anywhere.
+const RUNS_LOCALLY = /\bfrom\s*["'`]node:|\bimport\s*\(\s*["'`]node:|\bchild_process\b|\brequire\s*\(|\bprocess\s*\.\s*(?:env|exit|argv|cwd|kill|binding)\b|\b(?:Deno|Bun)\s*\.|\bregisterProtocolHandler\s*\(|\bperiodicSync\b|\bbackgroundFetch\b|\bpushManager\b|\bsetAppBadge\s*\(/;
+
 // Absolute URLs (any number of slashes or backslashes after the scheme: browsers accept "https:\\x" and "https:x"),
 // and protocol-relative URLs in strings or attributes. The host is what follows the last "@" (userinfo trick).
 const ABSOLUTE_URL = /\b(?:https?|wss?|ftp):[\\/]{0,8}([^\s"'`<>()\\/?#]{1,300})/gi;
@@ -257,6 +299,8 @@ const hasNew = (now: Set<string>, before: Set<string> | null): boolean =>
 export function findRedFlags(path: string, content: string, oldContent?: string): RedFlagKind[] {
   if (isProse(path)) return [];
   const kinds: RedFlagKind[] = [];
+  if (touchesSafetyCopy(content, oldContent)) kinds.push("safety_copy");
+  if (path.startsWith("tests/") || RUNS_LOCALLY.test(content)) kinds.push("runs_locally");
   for (const [kind, re] of RED_FLAG_RULES) {
     if (kind === "new_script") {
       if (hasNew(matchesOf(content, re), oldContent === undefined ? null : matchesOf(oldContent, re))) kinds.push(kind);
@@ -306,6 +350,7 @@ export function validateProposalFiles(files: unknown): AllowlistResult {
 
     if (action === "delete") {
       if (content !== undefined) violations.push({ path: shown, code: "content_on_delete" });
+      else if (!isProse(p) && typeof oldContent === "string" && touchesSafetyCopy(null, oldContent)) redFlags.push({ path: shown, kind: "safety_copy" });
       continue;
     }
     if (typeof content !== "string") { violations.push({ path: shown, code: "content_missing" }); continue; }

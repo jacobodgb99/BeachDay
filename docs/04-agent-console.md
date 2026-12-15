@@ -213,7 +213,7 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 | 8 | **Credit estimate ≥ 30** ([D-004](decisions.md)), from `GET /api/budget` (§4.2). **An unknown estimate counts as too low** (missing, `null` or not a number), so it fails closed. Between 30 and ~60 the console asks for a second confirmation first | `409 credit_budget_low` |
 | 9 | Proposal **strong read** is `pending`. Keep the read's **ETag** for the claim; nothing is written yet | `409 not_pending` |
 | 10 | **Diff-hash binding:** the request carries the `diffHash` the review screen showed; the server **recomputes** it from the stored proposal (never reads a stored hash back) and compares with `timingSafeEqual`. Hash recipe: console rules §1.3 | `409 proposal_changed` |
-| 11 | **Re-validate** the stored files: allow-list, deny-list, path rules, sizes, content scan (§5.4). Never trust the proposal-time check or the browser | `422 proposal_invalid` |
+| 11 | **Re-validate** the stored files: allow-list, deny-list, path rules, sizes, content scan (§5.4). Never trust the proposal-time check or the browser. Defence in depth after the claim, before any write: `_lib/github.ts` refuses a path that is an existing folder or submodule in `main`'s tree, or sits under an existing file, and a truncated tree listing (fail closed); the proposal becomes `failed` | `422 proposal_invalid` |
 
 **Claim (after #11).** An **ETag-conditional** write (`onlyIfMatch`) of `approving`, using the ETag from the #9 read, so nothing can change between the checks and the claim. A failed claim (`412`: another approve won, or the record changed) gives `409 not_pending`. That makes a double approve commit at most once.
 
@@ -237,7 +237,7 @@ Then the commit:
 ### 4.2 Credit estimate (check #8): source and formula (decided 2026-12-15, build wave 1)
 
 Netlify offers no credit API we can call without another secret, so the estimate is a **baseline plus a ledger**, both in Blobs (`_lib/credits.ts`):
-- **Baseline:** the lead reads "credits used" on Netlify's usage page and enters it in the console: `POST /api/budget {creditsUsed: 0–300}` (`standard` guard, `super_admin`, audited). It takes effect at once. An env var was rejected: a changed Netlify env var reaches Functions only after a new deploy, which itself costs 15 credits.
+- **Baseline:** the lead reads "credits used" on Netlify's usage page and enters it in the console: `POST /api/budget {creditsUsed: 0–300}` (**`approve`-level guard**: production, kill switch, a sign-in within 600 s and `getUser()`, because the baseline feeds check #8; Juno's review 2026-12-15; `super_admin`, audited). `GET` stays `standard`. It takes effect at once. An env var was rejected: a changed Netlify env var reaches Functions only after a new deploy, which itself costs 15 credits.
 - **Ledger:** the console records what it spends after the baseline: **15 per approved commit** (one production deploy) and **2 per change-job run** (≈ 1.7 credits per 10-minute background run).
 - `estimate = 300 − creditsUsed − 15 × commits since − 2 × jobs since`.
 - **Unknown** when there is no baseline, or it is older than **7 days** or dated in the future: Approve answers `409 credit_budget_low` until the lead enters a fresh number, which always unblocks it. The expiry exists because the ledger can't see deploys from plain git pushes or other compute.
@@ -314,7 +314,7 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 | `POST /api/jobs` | `jobs.mts` | `standard` | `super_admin` | Origin; no job MAC; job caps (§5.5); writes the MACed `JobIdentity` (§3.2) |
 | `GET /api/jobs[?agentId=]` | `jobs.mts` | `standard` | `super_admin` | the caller's 20 most recent jobs (`JobStatus[]`), newest first; Blobs counter 60/min |
 | `GET /api/jobs/{id}` | `jobs.mts` | `standard` | `super_admin` | Blobs counter 60/min |
-| `GET /api/budget`, `POST /api/budget {creditsUsed}` | `budget.mts` | `standard` | `super_admin` | Origin on POST; credit estimate (§4.2); Blobs counter 30/min; POST audited |
+| `GET /api/budget`, `POST /api/budget {creditsUsed}` | `budget.mts` | GET `standard`, POST `approve` | `super_admin` | Origin on POST; credit estimate (§4.2); Blobs counter 30/min; POST audited |
 | `POST /api/agent-run` (background) | `agent-run-background.mts` | **job MAC only**, never a bearer token | (`super_admin` at enqueue) | MAC valid and `verifiedAt` ≤ 300 s old; ETag claim; read-only GitHub token |
 | `GET /api/proposals/{id}` | `proposals.mts` | `standard` | `super_admin` | Platform rule 2 |
 | `POST /api/proposals/{id}/reject` | `proposals.mts` | `standard` | `super_admin` | Origin; no job MAC; platform rule 2 |
