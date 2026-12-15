@@ -8,19 +8,10 @@ import { API_ERROR_STATUS, COMMIT_SHA, REPO_URL, type ApiErrorCode, type Console
 import { expect, test } from "./helpers/fixtures.ts";
 import { ANA, LEAD, STORAGE_KEY, SUPABASE_REF } from "./helpers/supabase.ts";
 import { fixmeWhileStub } from "./helpers/ui-state.ts";
+import { alertText, composer, confirmApprove, heading, openAgent, openConfirm, reachProposal } from "./helpers/console-ui.ts";
 import { button, emailField, gotoConsoleAs, passwordField, RAW_CODE } from "./helpers/ui.ts";
 
 test.beforeEach(() => fixmeWhileStub("console/index.html", "Otto"));
-
-// ---- small finders for the console (provisional until wave 3; the names come from src/copy/console.en.json) ----
-const heading = (page: Page, key: string, vars?: Record<string, string>) => page.getByRole("heading", { name: c(key, vars) });
-const openAgent = async (page: Page, persona: string) => {
-  const card = page.getByRole("listitem").filter({ hasText: persona }).first();
-  await card.getByRole("button", { name: /chat/i }).or(card.getByRole("link", { name: /chat/i })).first().click();
-};
-const composer = (page: Page) => page.getByLabel(/^Message to /);
-const alerts = (page: Page) => page.locator('[role=alert], [role=alertdialog], dialog[open]');
-const alertText = async (page: Page) => (await alerts(page).allInnerTexts()).join("\n");
 
 /** Every /api/* request the console made carries one bearer JWT, no cookie, no job MAC, no credential in the URL (doc 04 section 5.2). */
 function expectBearerOnly(api: ConsoleApiMock): void {
@@ -176,21 +167,6 @@ test.describe("console: chat", () => {
 });
 
 // ---- jobs, proposals, Approve ----
-async function reachProposal(page: Page, api: ConsoleApiMock, supabase: Parameters<typeof gotoConsoleAs>[1], opts: { amrAgeS?: number } = {}): Promise<void> {
-  api.behave.jobScript = ["done"];
-  await gotoConsoleAs(page, supabase, LEAD, opts);
-  await openAgent(page, "Isobel");
-  await page.getByRole("button", { name: c("job.start"), exact: true }).click();
-  await page.getByLabel(c("job.instruction.label")).fill("Make the sand colour a bit warmer.");
-  await page.getByRole("button", { name: c("job.submit"), exact: true }).click();
-  await page.getByRole("button", { name: c("job.review") }).or(page.getByRole("link", { name: c("job.review") })).first().click();
-  await expect(heading(page, "proposal.title")).toBeVisible();
-}
-const openConfirm = async (page: Page) => {
-  await page.getByRole("button", { name: c("proposal.approve"), exact: true }).click();
-};
-const confirmApprove = (page: Page) => page.getByRole("dialog").getByRole("button", { name: /^approve/i });
-
 test.describe("console: a change job, the review, and Approve", () => {
   test("propose, read the diff, approve: one request with the shown diffHash, then the commit link and Live", async ({ page, supabase, consoleApi }) => {
     await reachProposal(page, consoleApi, supabase);

@@ -134,12 +134,6 @@ try {
     });
 
     const page = await ctx.newPage();
-    if (process.env.PWA_DEBUG) {
-      page.on("framenavigated", (f) => f === page.mainFrame() && console.log("  [nav]", f.url()));
-      page.on("requestfailed", (r) => console.log("  [reqfailed]", r.url(), r.failure()?.errorText));
-      page.on("console", (m) => console.log("  [console]", m.text()));
-      page.on("pageerror", (e) => console.log("  [pageerror]", e.message));
-    }
     await page.goto(`${server.url}/`);
     await page.evaluate(() => { window.__marker = 1; });
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -222,39 +216,44 @@ try {
     assert.ok(!flat(await cacheMap(page)).some((u) => u.includes("latitude=1&")), "...and are not cached");
     step("4. Open-Meteo: network, cache <5 min (background refresh after 1 min), network-first when older, stale fallback offline and on 500, 4-day cut-off, Authorization bypass");
 
-    // 5. offline navigations
-    // goto can resolve before the page URL has changed when the worker answers from cache, so wait for the URL explicitly.
-    const goOffline = async (path) => {
-      await page.goto(`${server.url}${path}`);
-      await page.waitForURL(`${server.url}${path}`, { timeout: 5000 });
-      await page.waitForLoadState("load");
+    // 5. offline navigations. Each one in a fresh tab: Chromium can leave a previous worker-answered navigation in flight when
+    //    the next goto starts on the same tab, which made the check flaky for reasons unrelated to the worker.
+    await ctx.setOffline(true);
+    const visit = async (path) => {
+      const t = await ctx.newPage();
+      await t.goto(`${server.url}${path}`);
+      return t;
     };
     const shellAt = async (path, why) => {
-      await goOffline(path);
-      try { assert.equal(await page.locator("#app").textContent({ timeout: 4000 }), "shell", why); }
-      catch (e) { throw new Error(`${why}: ${path} did not show the shell; url=${page.url()} title=${await page.title()}; ${e.message.split("\n")[0]}`); }
+      const t = await visit(path);
+      assert.equal(await t.locator("#app").textContent(), "shell", `${why} (${path})`);
+      const url = t.url();
+      await t.close();
+      return url;
     };
-    await ctx.setOffline(true);
-    await shellAt("/", "/ offline");
+    await shellAt("/", "/ offline opens the shell");
     await shellAt("/?source=pwa", "/?source=pwa finds the shell (ignoreSearch)");
-    await goOffline("/guide/");
-    assert.match(await page.locator("h1").textContent(), /offline/i);
-    assert.ok(await page.locator("a[href='/']").isVisible(), "offline page links to the last saved forecast");
-    await goOffline("/console/");
-    assert.match(await page.locator("h1").textContent(), /offline/i);
-    await shellAt("/auth/callback?code=abc123", "/auth/* offline gets the exact / shell");
-    assert.match(page.url(), /code=abc123/, "the page keeps its ?code=");
+    for (const path of ["/guide/", "/console/"]) {
+      const t = await visit(path);
+      assert.match(await t.locator("h1").textContent(), /offline/i, `${path} offline shows offline.html`);
+      assert.ok(await t.locator("a[href='/']").isVisible(), "offline page links to the last saved forecast");
+      assert.ok(await t.locator("#retry").isVisible(), "Try again button is shown by offline.js");
+      assert.equal(await t.evaluate(() => getComputedStyle(document.body).display), "grid", "offline.css applied");
+      await t.close();
+    }
+    assert.match(await shellAt("/auth/callback?code=abc123", "/auth/* offline gets the exact / shell"), /code=abc123/, "the page keeps its ?code=");
     await assert.rejects(page.evaluate(() => fetch("/api/ping").then((r) => r.text())), /Failed to fetch/);
     const c5 = flat(await cacheMap(page));
     assert.ok(!c5.some((u) => /code=|auth|console|guide/.test(u)), "no navigation URL was stored");
-    await page.goto(`${server.url}/`);
     await ctx.setOffline(false);
-    step("5. Offline: / and /?source=pwa open the shell; /guide/ and /console/ show offline.html; /auth/callback?code=… opens the shell and keeps the code; /api/* fails; no navigation URL stored");
+    step("5. Offline: / and /?source=pwa open the shell; /guide/ and /console/ show offline.html (styled, Try again shown); /auth/callback?code=… opens the shell and keeps the code; /api/* fails; no navigation URL stored");
 
     // 6. online navigations are network first (not served from the cache)
-    await page.goto(`${server.url}/guide/`);
-    assert.equal(await page.title(), "guide page");
+    const g = await ctx.newPage();
+    await g.goto(`${server.url}/guide/`);
+    assert.equal(await g.title(), "guide page");
     assert.ok(count("/guide/") >= 1);
+    await g.close();
     step("6. Online /guide/ comes from the network");
 
     // 7. update flow: waits, held on request, no silent skipWaiting, applied on user action
