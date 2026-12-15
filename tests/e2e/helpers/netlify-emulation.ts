@@ -1,16 +1,17 @@
 // What `vite preview` does not do but Netlify does, emulated for the e2e run so the tests see production's behaviour:
 //   1. Redirects: netlify.toml [[redirects]] with status 200 (/auth/* -> /auth/index.html, /console/* -> /console/index.html). A rule
 //      applies only when no file exists at the path (Netlify's default, not "force"). Without this /auth/callback would get the wrong page.
-//   2. Headers: dist/_headers (rendered by scripts/render-headers.mjs) is applied to document responses, so the Content-Security-Policy
+//   2. Headers: _headers of the built snapshot (rendered by scripts/render-headers.mjs) is applied to document responses, so the Content-Security-Policy
 //      is ENFORCED in the browser: an inline script, an inline style attribute or a request to a host outside connect-src fails the test
 //      instead of passing in preview and breaking on Netlify.
 // Both read the repo's own files, so the emulation cannot drift from them. A unit test (tests/unit/e2e-helpers) checks the parsers on the real files.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { BrowserContext } from "@playwright/test";
+import { E2E_DIST } from "./env.ts";
 
 const ROOT = resolve(import.meta.dirname, "..", "..", "..");
-const DIST = join(ROOT, "dist");
+const DIST = E2E_DIST; // the suite's own snapshot of dist/, not dist/ (other builds rewrite that)
 
 export interface RedirectRule { from: string; to: string; status: number }
 

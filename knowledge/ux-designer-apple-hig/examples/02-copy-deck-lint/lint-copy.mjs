@@ -53,7 +53,9 @@ function lintDeck(enPath, others) {
     const { text, max } = en[k];
     if (typeof text !== "string" || !text.trim()) { err(enPath, k, "empty text"); continue; }
     if (max && text.length > max) err(enPath, k, `${text.length} chars > budget ${max}`);
-    for (const [re, why] of BANNED) if (re.test(text)) err(enPath, k, `"${text}": ${why}`);
+    // A value that is only a URL is data, not wording: it skips the vocabulary and case rules (e.g. ".../social-login/..." is not "log in").
+    const isUrl = /^https?:\/\/\S+$/.test(text.trim());
+    if (!isUrl) for (const [re, why] of BANNED) if (re.test(text)) err(enPath, k, `"${text}": ${why}`);
     // sentence case: after the first word, no Capitalized words except proper nouns and units
     // proper nouns and names that keep their capital in mid-sentence (Beach Day, National Weather Service, Open-Meteo, Google, Supabase...)
     const proper = /^(Open-Meteo(\.com)?|National|Weather|Service|UV|AM|PM|NWS|°F|Leave|Use|Drink|Showing|Connect|Obey|Google|Beach|Day|Agents|Supabase)$/;
@@ -62,12 +64,15 @@ function lintDeck(enPath, others) {
     // _meta.caseExempt: regex sources of keys that quote third-party UI labels or document titles verbatim (e.g. "^guide\\.", "^res\\..*\\.title$").
     // Those keys skip only the Title Case check; every other rule still applies.
     const caseExempt = (en._meta?.caseExempt ?? []).some((src) => new RegExp(src).test(k));
-    const words = caseExempt ? [] : text.replace(/\{\w+\}/g, "").split(/\s+/).filter(Boolean).slice(1);
-    for (const w of words) {
+    if (isUrl) continue;
+    const clean = text.replace(/\{\w+\}/g, (m) => " ".repeat(m.length)); // keep positions
+    const tokens = caseExempt ? [] : [...clean.matchAll(/\S+/g)].slice(1);
+    for (const tok of tokens) {
+      const w = tok[0];
       const bare = w.replace(/[^\p{L}.\-°]/gu, "");
       const core = bare.replace(/\.+$/, ""); // "Google." at the end of a sentence is still Google
-      // a capital is fine at the start of a sentence: after . · ( ? or :
-      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(core) && !extraProper.has(core) && !/[.·(?:]\s*$/.test(text.slice(0, text.indexOf(w))))
+      // a capital is fine at the start of a sentence: after . ! ? : · … or ( (checked at this token's own position, not the first match of the same word)
+      if (/^\p{Lu}\p{Ll}/u.test(bare) && !proper.test(core) && !extraProper.has(core) && !/[.!?:·…(]\s*$/.test(clean.slice(0, tok.index)))
         err(enPath, k, `"${w}" looks like Title Case (deck uses sentence case)`);
     }
     if (/^\s|\s$|\s{2}/.test(text)) err(enPath, k, "stray whitespace");

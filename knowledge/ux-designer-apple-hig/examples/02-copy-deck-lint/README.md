@@ -23,5 +23,13 @@ With arguments the script lints `<english-deck> [translation ...]` only.
 - 2026-12-11, forecast deck before the auth work: `24 keys, 0 errors, 0 warnings`, exit 0. `bad.en.json`: 9 errors, exit 1. A Spanish deck with `{mph}` renamed to `{millas}`: the placeholder-mismatch error, exit 1.
 - **Auth deck and the rewritten script (2026-12-11).** Wren had no shell, so the orchestrator ran the first version. It found one bug: a proper noun at the end of a sentence ("Google.", "Supabase.") was flagged as Title Case, because the allow-list was matched against the word with its full stop. Fixed by matching the word without trailing full stops (`core`), and by adding Beach to the proper-noun list. Results of the first run, before the fix: `bad.en.json` 4 keys, 9 errors, exit 1; `bad.auth.en.json` 8 keys, 12 errors, exit 1 (account enumeration x2, "log in", "safe", over budget, exact "Continue with Google"); `copy.auth.en.json` then had 82 keys, with only the 2 false positives. On 2026-12-14 the deck was changed for code-first email (Ellis's routes, 89 keys) and then for sign-up closed and the two-step check (97 keys), so the counts below changed from that first run. Expected after the fix, to be confirmed by a re-run: the first command prints `copy.en.json: 24 keys, 0 errors, 0 warnings` and `copy.auth.en.json: 97 keys, 0 errors` and exits 0 (warnings, if any, are layout hints for Spanish and do not fail); `bad.en.json` still 9 errors and `bad.auth.en.json` still 12 errors, both exit 1, because the fix only loosens the Title Case check for proper nouns.
 
+## Build decks in `src/copy/` (2026-12-15, not yet run)
+`lint-copy.mjs` gained three optional `_meta` fields so it can check the four build decks (`src/copy/en.json`, `auth.en.json`, `console.en.json`, `pages.en.json`):
+- `kind`: `forecast | auth | console | pages` picks the exact-string rules (forecast: NWS link and Open-Meteo attribution; auth: "Continue with Google"). Without it the old logic runs.
+- `properNouns`: extra words allowed in capitals mid-sentence (Netlify, GitHub, Approve).
+- `caseExempt`: regexes of keys that skip only the Title Case check (guide steps and official page titles in the resources deck).
+
+**Wren had no shell, so these edits and the four decks are not run.** The orchestrator or Tess must run `node lint-copy.mjs ../../../../src/copy/en.json` (and the other three), then the two commands that must still exit 1 (`bad.en.json`, `bad.auth.en.json`), and record the result here.
+
 ## How the team uses it
 QA runs it in CI on every copy change. Wren owns the decks; engineers never hard-code strings. The Spanish decks stay marked as drafts until a native speaker reviews them.

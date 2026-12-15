@@ -634,8 +634,8 @@ ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
   display: flex; align-items: flex-start; gap: var(--space-2); margin: 0;
   color: var(--color-danger); font-size: var(--text-subhead); font-weight: var(--weight-semibold); line-height: var(--lh-snug);
 }
-.field__row { display: flex; align-items: stretch; gap: var(--space-2); }
-.field__row > .input { flex: 1 1 auto; min-inline-size: 0; }
+.field__row { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-2); }   /* the Show password button wraps under the field on narrow widths */
+.field__row > .input { flex: 1 1 12rem; min-inline-size: 0; }
 
 .input, .select, .textarea {
   inline-size: 100%; min-block-size: var(--target-min);
@@ -739,7 +739,7 @@ ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
 .day-chip__bar { inline-size: 100%; block-size: 0.5rem; display: block; }
 .day-chip__bar-track { fill: var(--color-track); }
 .day-chip__bar-fill { fill: var(--score, var(--color-accent)); }
-@media (hover: hover) { .day-chip:hover { background: var(--color-surface-sunken); } }
+@media (hover: hover) { .day-chip:not([aria-pressed="true"], [aria-current="true"]):hover { background: var(--color-surface-sunken); } }
 
 .picker { display: grid; gap: var(--space-1); }
 .picker__label { font-size: var(--text-callout); font-weight: var(--weight-semibold); }
@@ -906,7 +906,7 @@ dialog.sheet[open] { animation: sheet-in var(--motion-sheet) var(--ease-spring);
   background: var(--color-accent); color: var(--color-text-on-accent); border-radius: 50%;
   font-weight: var(--weight-bold); font-variant-numeric: tabular-nums;
 }
-.guide-steps__title { margin: 0 0 var(--space-1); font-size: var(--text-headline); font-weight: var(--weight-bold); }
+.guide-steps__title { margin: 0 0 var(--space-2); font-size: var(--text-title-2); font-weight: var(--weight-bold); line-height: var(--lh-snug); }
 
 /* ==========================================================================
    Auth, console layout and info-page helpers

@@ -5,14 +5,14 @@
 // Run (npm-free, see docs/05-testing-and-accessibility.md section 1):
 //   npx playwright test --trace off                      all projects (the build runs first)
 //   npx playwright test --project=phone --trace off      one project
-//   BD_E2E_SKIP_BUILD=1 npx playwright test --trace off  reuse the existing LOCAL dist/ (made by the same command below)
+//   BD_E2E_SKIP_BUILD=1 npx playwright test --trace off  reuse the snapshot of the last e2e build (no rebuild)
 //
 // Stability (lessons from knowledge/qa-engineer/examples/04, the 2026-12-14 flake): a free random port per run shared with the
 // workers through process.env, reuseExistingServer false (a leftover server must never serve a later run), one worker, roomy
 // timeouts, no retries (a retry would hide the next real flake).
 import { createServer, type AddressInfo } from "node:net";
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_BUILD_ENV } from "./tests/e2e/helpers/env.ts";
+import { E2E_BUILD_ENV, E2E_DIST } from "./tests/e2e/helpers/env.ts";
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -30,7 +30,9 @@ process.env.BD_E2E_PORT ??= String(await freePort());
 const PORT = Number(process.env.BD_E2E_PORT);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 
-const build = process.env.BD_E2E_SKIP_BUILD === "1" ? "" : "BEACHDAY_LOCAL_BUILD=1 npm run build && ";
+// The suite serves its own snapshot of dist/ (node_modules/.cache/beachday-e2e/dist), never dist/ itself: other builds in the same
+// checkout rewrite dist/ at any time. BD_E2E_SKIP_BUILD=1 reuses the previous snapshot (and fails loudly if there is none).
+const build = process.env.BD_E2E_SKIP_BUILD === "1" ? "" : "BEACHDAY_LOCAL_BUILD=1 npm run build && node tests/e2e/helpers/snapshot-dist.mjs && ";
 
 // Phone layout specs run on the two phone projects; everything else on desktop and the iPhone-like phone.
 const PIXEL_ONLY = /(forecast|info-pages|layout|offline)\.spec\.ts$/;
@@ -85,7 +87,7 @@ export default defineConfig({
   ],
   webServer: {
     // The e2e build is a LOCAL build with a fake public pair (tests/e2e/helpers/env.ts): never deploy this dist/.
-    command: `${build}npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `${build}npx vite preview --outDir ${E2E_DIST} --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: ORIGIN,
     reuseExistingServer: false,
     timeout: 240_000,

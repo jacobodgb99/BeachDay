@@ -5,7 +5,7 @@
     "case": "sentence",
     "kind": "pages",
     "note": "Content for /how-it-works/, /resources/ and /guide/. Flows and rendering rules: docs/design/ux/info-pages.md. Long-form text has no character budget. Every value is plain text for textContent. Keys under guide.*.code.* and guide.env.* are literal: never fill {placeholders} in them ({{ .Token }} is Supabase template syntax). _structure gives the order; render in that order.",
-    "properNouns": ["Netlify", "GitHub", "Claude", "Anthropic", "Safari", "Share", "Add", "Home", "Screen", "Approve", "South", "Florida", "Palm", "Broward", "Miami-Dade", "Miami", "Météo-France"],
+    "properNouns": ["Netlify", "GitHub", "Claude", "Anthropic", "Safari", "Share", "Add", "Home", "Screen", "Approve", "South", "Florida", "Palm", "Broward", "Miami-Dade", "Miami", "Météo-France", "Functions", "Free"],
     "caseExempt": ["^guide\\.", "^res\\..*\\.title$"]
   },
 
@@ -193,7 +193,7 @@
   "res.floridaFlags.url": { "text": "https://floridadep.gov/fco/fcmp/content/beach-warning-flag-program" },
   "res.floridaFlags.note": { "text": "What each beach flag color means." },
 
-  "res.supaGoogle.title": { "text": "Supabase: login with Google" },
+  "res.supaGoogle.title": { "text": "Supabase: sign in with Google" },
   "res.supaGoogle.url": { "text": "https://supabase.com/docs/guides/auth/social-login/auth-google" },
   "res.supaGoogle.note": { "text": "How Google sign-in is set up." },
   "res.supaRedirect.title": { "text": "Supabase: redirect URLs" },

@@ -1,5 +1,6 @@
 // POST /api/jobs {agentId, instruction, continueJobId?, revisesProposalId?} → 202 {jobId}
 // GET  /api/jobs/{id} → 200 JobStatus (poll every 2–3 s; strong read)
+// GET  /api/jobs[?agentId=<id>] → 200 JobStatus[] (the caller's 20 most recent jobs, newest first)
 // Doc 04 §3.2, auth.md §8. No platform rate-limit rule: Blobs counters per verified `sub` (doc 04 §5.5):
 // create 5/min, ≤ 2 queued or running, ≤ 10 a day; poll 60/min.
 // The enqueue writes a MACed JobIdentity (JOB_HMAC_KEY) and invokes the background run with only the job id and the
@@ -8,7 +9,7 @@ import type { Config, Context } from "@netlify/functions";
 import type { JobCreated, JobStatus } from "../../src/types/console.ts";
 import { loadAgent } from "./_lib/agents.ts";
 import { createGuard } from "./_lib/auth.ts";
-import { readWithEtag, store } from "./_lib/blobs.ts";
+import { casUpdate, readWithEtag, store } from "./_lib/blobs.ts";
 import { deps } from "./_lib/deps.ts";
 import { apiError, json, log, methodNotAllowed, readJsonObject } from "./_lib/http.ts";
 import { claimActiveSlot, JOB_ID, jobKey, jobStatus, newJobId, releaseActiveSlot, signJobIdentity, type JobRecord } from "./_lib/jobs.ts";
@@ -16,6 +17,9 @@ import { PROPOSAL_ID, type StoredProposal } from "./_lib/proposals.ts";
 import { hit, LIMITS, MAX_RUNNING_JOBS, remaining } from "./_lib/ratelimit.ts";
 
 const guard = createGuard(["GET", "HEAD", "POST"], "jobs");
+
+interface RecentJobs { jobs: { id: string; agentId: string }[] }
+const recentKey = (userId: string) => `recent/${userId}`;
 
 export default async (req: Request, context: Context): Promise<Response> => {
   const caller = await guard(req, "standard");
@@ -32,7 +36,20 @@ export default async (req: Request, context: Context): Promise<Response> => {
     return json(200, status);
   }
 
-  if (req.method !== "POST") return methodNotAllowed(["POST"]);
+  if (req.method !== "POST") {
+    if (!(await hit("job-poll", caller.userId, LIMITS.jobPollPerMin))) return apiError("rate_limited");
+    const agentId = new URL(req.url).searchParams.get("agentId");
+    if (agentId !== null && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(agentId)) return apiError("invalid_request");
+    const recent = ((await store("jobs").get(recentKey(caller.userId), { type: "json", consistency: "strong" })) as RecentJobs | null)?.jobs ?? [];
+    const list: JobStatus[] = [];
+    for (const e of recent) {
+      if (list.length >= 20) break;
+      if (agentId !== null && e.agentId !== agentId) continue;
+      const j = (await store("jobs").get(jobKey(e.id), { type: "json", consistency: "strong" })) as JobRecord | null;
+      if (j && j.userId === caller.userId) list.push(jobStatus(j));
+    }
+    return json(200, list);
+  }
   if (!(await hit("job-create", caller.userId, LIMITS.jobCreatePerMin))) return apiError("rate_limited");
 
   const body = await readJsonObject(req, 32 * 1024);
@@ -84,6 +101,8 @@ export default async (req: Request, context: Context): Promise<Response> => {
   };
   const created = await store("jobs").setJSON(jobKey(jobId), record, { onlyIfNew: true });
   if (!created.modified) return apiError("invalid_request");   // id collision: practically impossible
+  await casUpdate<RecentJobs>(store("jobs"), recentKey(caller.userId), (cur) =>
+    ({ jobs: [{ id: jobId, agentId: agent.summary.id }, ...(cur?.jobs ?? [])].slice(0, 50) }));
 
   const invoked = await invokeRun(new URL("/api/agent-run", req.url).toString(), jobId, identity.mac);
   if (!invoked) {

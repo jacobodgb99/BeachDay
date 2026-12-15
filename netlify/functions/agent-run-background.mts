@@ -188,32 +188,36 @@ async function propose(i: Record<string, unknown>, st: RunState, events: JobEven
   const summary = i.summary, files = i.files;
   if (typeof summary !== "string" || summary.trim() === "" || summary.length > 500) return err("summary must be 1–500 characters");
   if (!Array.isArray(files) || files.length === 0 || files.length > RUN.maxFiles) return err("1–10 files per proposal");
-  const seen = new Set<string>();
-  const out: ProposalFile[] = [];
-  for (const f of files as unknown[]) {
+  // 1. The authoritative allow-list, path rules, sizes and content scan (Ward's _lib/allowlist.ts) on the files as
+  //    proposed, before anything is read from GitHub. Checked again with oldContent below, and again at Approve (#11).
+  const proposed = (files as unknown[]).map((f) => {
     const { path, action, content } = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
-    if (typeof path !== "string" || typeof content !== "string" || (action !== "create" && action !== "update" && action !== "delete")) return err("each file needs path, action and content");
-    if (seen.has(path)) return err(`duplicate path: ${path}`);
-    seen.add(path);
-    if (Buffer.byteLength(content, "utf8") > RUN.maxFileBytes) return err(`too large: ${path}`);
-    const readable = readablePath(path);
-    let old: string | null = null;
-    if (readable) { try { old = await readFileAt(st.gh, readable, st.baseSha); } catch { return err(`cannot read the current ${path}`); } }
-    if (action === "create") {
-      if (old !== null) return err(`${path} already exists; use update`);
-      out.push({ path, action, content });
+    return action === "delete" ? { path, action } : { path, action, content };
+  });
+  const refuse = (violations: readonly string[]) => {
+    events.push(ev(`proposal refused (${violations.length} problem${violations.length === 1 ? "" : "s"})`));
+    return err(`refused:\n${violations.slice(0, 20).join("\n")}`);
+  };
+  const first = revalidate(proposed as ProposalFile[]);
+  if (!first.ok) return refuse(first.violations);
+
+  // 2. Old content at baseSha: create must be new, update and delete must exist. The review screen diffs against it.
+  const out: ProposalFile[] = [];
+  for (const f of proposed as ProposalFile[]) {
+    let old: string | null;
+    try { old = await readFileAt(st.gh, f.path, st.baseSha); } catch { return err(`cannot read the current ${f.path}`); }
+    if (f.action === "create") {
+      if (old !== null) return err(`${f.path} already exists; use update`);
+      out.push(f);
     } else if (old === null) {
-      return err(`${path} does not exist at the base commit; use create`);
+      return err(`${f.path} does not exist at the base commit; use create`);
     } else {
-      out.push(action === "update" ? { path, action, content, oldContent: old } : { path, action, oldContent: old });
+      out.push(f.action === "update" ? { ...f, oldContent: old } : { ...f, oldContent: old });
     }
   }
-  // The authoritative allow-list, path rules, sizes and content scan (Ward's _lib/allowlist.ts). Checked again at Approve.
+  // 3. Again with oldContent, which also yields the red flags for what the change adds.
   const v = revalidate(out);
-  if (!v.ok) {
-    events.push(ev(`proposal refused (${v.violations.length} problem${v.violations.length === 1 ? "" : "s"})`));
-    return err(`refused:\n${v.violations.slice(0, 20).join("\n")}`);
-  }
+  if (!v.ok) return refuse(v.violations);
   const id = newProposalId();
   const base = { id, baseSha: st.baseSha, files: out };
   const proposal: StoredProposal = {

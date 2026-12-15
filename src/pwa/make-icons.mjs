@@ -1,21 +1,25 @@
-// Renders the PNG icon set from public/icons/source.svg with Playwright (Chromium screenshots). Owner: Pip.
-//   node src/pwa/make-icons.mjs [path/to/source.svg]
+// Renders the PNG icon set with Playwright (Chromium screenshots). Owner: Pip.
+//   node src/pwa/make-icons.mjs [any-art.svg [maskable-art.svg]]
+// Art: Sable's master files docs/design/visual/icon.svg and icon-maskable.svg, copied to src/pwa/icon-source.svg and
+// src/pwa/icon-maskable-source.svg (kept out of public/ because nothing needs them at runtime). Re-copy, then re-run.
 // Output: public/icons/{icon-192,icon-512,maskable-512,apple-touch-icon-180,favicon-32}.png and favicon.ico (a PNG inside an ICO).
-// The source art keeps everything inside the maskable safe zone (circle radius 40% of the width, web.dev/articles/maskable-icon),
-// so the same drawing is used for "any" and "maskable". Needs @playwright/test and a Chromium (the preinstalled one works).
+// "any", apple-touch and favicon come from icon-source.svg; maskable-512.png comes from the tighter icon-maskable-source.svg
+// (everything inside a circle of radius 31%, within the 40% safe zone of web.dev/articles/maskable-icon). Needs @playwright/test and a Chromium (the preinstalled one works).
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const out = (name) => fileURLToPath(new URL(`../../public/icons/${name}`, import.meta.url));
-const srcPath = process.argv[2] ?? out("source.svg");
-const svg = (await readFile(srcPath, "utf8")).replace(/<\?xml[^>]*\?>/, "");
-const jobs = [["icon-192.png", 192], ["icon-512.png", 512], ["maskable-512.png", 512], ["apple-touch-icon-180.png", 180], ["favicon-32.png", 32]];
+const here = (name) => fileURLToPath(new URL(name, import.meta.url));
+const strip = (text) => text.replace(/<\?xml[^>]*\?>/, "");
+const anySvg = strip(await readFile(process.argv[2] ?? here("icon-source.svg"), "utf8"));
+const maskableSvg = strip(await readFile(process.argv[3] ?? here("icon-maskable-source.svg"), "utf8"));
+const jobs = [["icon-192.png", 192, anySvg], ["icon-512.png", 512, anySvg], ["maskable-512.png", 512, maskableSvg], ["apple-touch-icon-180.png", 180, anySvg], ["favicon-32.png", 32, anySvg]];
 
 const browser = await chromium.launch();
 const png = {};
 try {
-  for (const [file, size] of jobs) {
+  for (const [file, size, svg] of jobs) {
     const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
     await page.setContent(`<!doctype html><style>*{margin:0}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`);
     png[file] = await page.screenshot({ type: "png", omitBackground: false });

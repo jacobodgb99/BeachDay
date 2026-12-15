@@ -10,7 +10,8 @@ export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 const describe = (v: { id: string; impact?: string | null; nodes: unknown[] }) => `${v.id} (${v.impact ?? "n/a"}): ${v.nodes.length} node(s)`;
 
 export async function expectNoAxeViolations(page: Page, label: string, scope?: string): Promise<void> {
-  let builder = new AxeBuilder({ page }).withTags([...AXE_TAGS]);
+  // @axe-core/playwright resolves its own copy of playwright-core, whose Page type differs only in version: same object at runtime.
+  let builder = new AxeBuilder({ page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"] }).withTags([...AXE_TAGS]);
   if (scope) builder = builder.include(scope);
   const { violations } = await builder.analyze();
   const strict = process.env.BD_AXE_STRICT === "1";

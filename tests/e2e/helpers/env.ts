@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 // Constants shared by playwright.config.ts (Node, main process) and the test helpers (workers).
 // Everything here is FAKE. The e2e build is a LOCAL build (BEACHDAY_LOCAL_BUILD=1) with this clearly fake public pair, so the
 // sign-in UI can be exercised while every request to *.supabase.co is answered by a route mock. No real key exists in CI.
@@ -16,3 +18,6 @@ export const E2E_BUILD_ENV = {
   VITE_SUPABASE_URL: SUPABASE_URL,
   VITE_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY,
 } as const;
+
+/** The private copy of dist/ the e2e suite serves and reads (tests/e2e/helpers/snapshot-dist.mjs). Not dist/: other builds rewrite that. */
+export const E2E_DIST = resolve(import.meta.dirname, "..", "..", "..", "node_modules", ".cache", "beachday-e2e", "dist");

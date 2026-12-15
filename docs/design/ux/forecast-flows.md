@@ -126,7 +126,7 @@ Each advisory is a block with an icon, a title and a body, in the order thunder,
 | `uv` (value ≥ 8) | `value` < 11: `advisory.uv.title`; ≥ 11: `advisory.uv.extreme.title` | `advisory.uv.body` or `advisory.uv.extreme.body`, `{uv}` = `value` |
 | `fog` | `advisory.fog.title` | `advisory.fog.body` |
 | `marine_missing` | `advisory.marine_missing.title` ("Wave data unavailable for this beach today") | `advisory.marine_missing.body` ("The score uses weather only.") |
-| `marine_far` | `advisory.marine_far.title` | `advisory.marine_far.body`, `{mi}` = `value` km × 0.621, rounded |
+| `marine_far` | `advisory.marine_far.title` ("Wave data is from offshore") | `advisory.marine_far.body`, `{mi}` = `value` km × 0.621, rounded. Says the ocean spot is far and that waves there are often higher than at the beach. |
 
 The two marine notes use the quiet "info" style, not the warning style: they are not a danger.
 Every warning says what to do (the thunder, heat and UV bodies do). The thunder text is the fixed safety line from `ux-content-design`.
@@ -180,11 +180,11 @@ All of these exist for Today, and for Days and the day detail where a forecast i
 | S3 | Refreshing, cache shown | Fetch running over a cached forecast | S2 plus `status.updating` | status | none |
 | S4 | Offline, cache | `navigator.onLine` false, or fetch fails while offline | S2 plus `status.offline` ("Offline · Updated 3 h ago") | status | Refresh |
 | S5 | Offline, no cache | Same, no cache | `error.offlineNoCache` and **Try again** | alert | Try again |
-| S6 | Error, cache | 429 or 5xx over a cached forecast | S2 plus `status.refreshFailed` | status | Refresh |
-| S6b | Error, no cache | 5xx or no answer, online | `error.noCache.title`, `error.noCache.body`, **Try again** | alert | Try again |
-| S6c | Rate limited, no cache | 429 | `error.noCache.title`, `error.rateLimited`, **Try again** | alert | Try again |
-| S7 | Marine missing or far | `marine.state` is `missing` or `far` | S2, score from weather only, the marine note (4.3) | none | none |
-| S8 | Old forecast | Cache older than 3 h | S2 with the stamp in warning style and the word `status.stale` ("Old forecast") | none | Refresh |
+| S6 | Error, cache | `OpenMeteoError` over a cached forecast (not `aborted`) | S2 plus the `error.openmeteo.<kind>.status` line (see the kind table below). `status.refreshFailed` is the generic fallback. | status | Refresh |
+| S6b | Error, no cache | `OpenMeteoError` with no cached forecast, online | `error.noCache.title`, `error.openmeteo.<kind>.body`, **Try again** | alert | Try again |
+| S6c | Rate limited, no cache | kind `rate_limited` | Same as S6b with `error.openmeteo.rate_limited.body` | alert | Try again |
+| S7 | Marine far or missing | `marine.state` is `far` or `missing` | S2 plus the marine note (section 7). `far`: the score uses the data. `missing`: weather only. | none | none |
+| S8 | Old forecast | `isStale(forecast, now, 3 h)` | S2 with the stamp in warning style and the word `status.stale` ("Old forecast") | none | Refresh |
 | S9 | Thunder | Advisory `thunder` | S2 with the thunder warning first | none | none |
 | S10 | No score for a day | `result` is null | `score.none`, `window.none`, safety block | none | none |
 | S11 | Refresh succeeded by button | After a manual refresh | `status.refreshed` replaces the status for 3 s | status | none |
@@ -195,8 +195,19 @@ Rules:
 - **No alert dialog, banner or sheet at launch** for any of these. Only S5, S6b and S6c use `role="alert"`, because the person must act and there is nothing else on screen.
 - `{ago}`: under 1 minute `time.justNow`; under 60 minutes `time.minAgo`; under 24 hours `time.hourAgo`; older `time.dayAt` ("Mon at 7:42 am").
 - **When data is fetched:** on open, on tab focus if the data is older than 30 minutes (doc 03 §8), and on the Refresh button. Pull-to-refresh is optional and never the only way.
-- **Stale** is cache age over 3 hours. The cache is the forecast stored by the service worker or the app, stamped with `fetchedAt`.
+- **Stale** is cache age over 3 hours: `isStale(forecast, Date.now(), 3 * 60 * 60 * 1000)`. The library default (`FORECAST_TTL_MS`, 30 min) is the **refetch** trigger, not the "Old forecast" label. The cache is the forecast stored by the service worker or the app, stamped with `fetchedAt`.
 - Both Open-Meteo requests run in parallel. If the forecast request fails, there is no score (S6 or S6b). If only the marine request fails, the result is S7, not an error.
+
+`OpenMeteoError.kind` to words:
+
+| `kind` | With a cached forecast (status line) | No cache (body under `error.noCache.title`) | Notes |
+|---|---|---|---|
+| `rate_limited` | `error.openmeteo.rate_limited.status` | `error.openmeteo.rate_limited.body` | Don't retry before `retryAfterSec` when given; Refresh stays enabled. |
+| `timeout` | `error.openmeteo.timeout.status` | `error.openmeteo.timeout.body` | Slow connection. |
+| `network` | Online: `error.openmeteo.network.status`. Offline: S4 (`status.offline`). | Online: `error.openmeteo.network.body`. Offline: S5 (`error.offlineNoCache`). | Check `navigator.onLine` first. |
+| `http` | `error.openmeteo.http.status` | `error.openmeteo.http.body` | 5xx and other statuses. |
+| `bad_response` | `error.openmeteo.bad_response.status` | `error.openmeteo.bad_response.body` | Unreadable or wrong units. Nothing is shown from it. |
+| `aborted` | none | none | We cancelled it (new beach chosen, page left). Silent: no message, no state change. |
 - The score, caps and `reasons` are read from the data; the UI never makes up wording.
 - Skeletons respect `prefers-reduced-motion` (no shimmer).
 
@@ -205,10 +216,10 @@ Rules:
 | `MarineSource.state` | Score | Note |
 |---|---|---|
 | `ok` | Uses waves and water | `marine.source` footnote |
-| `far` (more than about 10 km) | Uses weather only (`marineUsed` false) | `advisory.marine_far.*` with the distance in miles |
-| `missing` | Uses weather only | `advisory.marine_missing.*` |
+| `far` (more than about 10 km) | Uses waves and water (Isobel's default `farMarine: "use"`) | Show the data **and** `advisory.marine_far.*` with the distance in miles and the "often higher than at the beach" note |
+| `missing` | Uses weather only | `advisory.marine_missing.*` ("Wave data unavailable"). Also shown if marine is on but no hour had data. |
 
-The wave and water lines never appear when `marineUsed` is false.
+The wave and water lines never appear when `marineUsed` is false. If the code later switches to `farMarine: "drop"`, the far note needs a new body ("not in the score"); ask Wren.
 
 ## 8. Install hint
 
@@ -285,7 +296,7 @@ A static page with no scripts that need the network. Strings: `offline.title` ("
 
 ## 14. Open items
 
-- **Isobel:** `ScoreResult.reasons` is structured, so wording lives here (agreed with Ellis's types). Please confirm the `end` of `TimeWindow` is the last hour (section 4.1 adds one hour) and that `Advisory.value` is km for `marine_far`.
+- **Isobel:** `ScoreResult.reasons` is structured, so wording lives here (agreed with Ellis's types). Confirmed from `score.ts`: `marine_far.value` is `distanceKm`, `marine_far` shows with the data, `marine_missing` also fires when marine is on but empty. Still to confirm: `TimeWindow.end` is the last hour (section 4.1 adds one hour). Note `FAR_MARINE_KM` is 10 in code while the far cell is often 16 to 21 km out; the copy shows the real distance.
 - **Sable:** a visual spec for the reason icons, advisory blocks (warning and info style), skeletons and the install card.
 - **Pip:** the update toast's trigger and the "not on `/auth/*`" rule; the `offline.html` text copy.
 - **Remy:** the optional "Use my location" button; the storage key names; the plural helper (`.one` and `.other` keys, console deck).

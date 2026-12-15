@@ -5,7 +5,7 @@
     "case": "sentence",
     "kind": "forecast",
     "note": "Forecast app, header, footer, install, update and offline copy. Flows: docs/design/ux/forecast-flows.md. Reasons and advisories are keyed by the codes in src/types/forecast.ts. {placeholders} are filled by the UI. Keys ending .one and .other are plural pairs.",
-    "properNouns": ["Safari", "Share", "Add", "Home", "Screen"]
+    "properNouns": ["Safari", "Share", "Add", "Home", "Screen", "Fahrenheit", "Florida"]
   },
 
   "app.name": { "text": "Beach Day", "max": 16 },
@@ -97,8 +97,8 @@
   "advisory.fog.body": { "text": "Fog is likely. Visibility may be low.", "max": 52 },
   "advisory.surf.title": { "text": "High surf", "max": 18 },
   "advisory.surf.body": { "text": "Waves up to {ft} ft. Swimming is dangerous.", "max": 60 },
-  "advisory.marine_far.title": { "text": "Wave data is far away", "max": 30 },
-  "advisory.marine_far.body": { "text": "Wave data comes from {mi} miles away, so it isn't in the score.", "max": 84 },
+  "advisory.marine_far.title": { "text": "Wave data is from offshore", "max": 30 },
+  "advisory.marine_far.body": { "text": "Wave data comes from an ocean spot {mi} miles away. Waves there are often higher than at the beach.", "max": 110 },
   "advisory.marine_missing.title": { "text": "Wave data unavailable for this beach today", "max": 56 },
   "advisory.marine_missing.body": { "text": "The score uses weather only.", "max": 40 },
   "marine.source": { "text": "Wave and water estimates from Open-Meteo", "max": 56 },
@@ -124,6 +124,17 @@
   "error.noCache.title": { "text": "Couldn't load the forecast", "max": 36 },
   "error.noCache.body": { "text": "The weather service didn't answer. Try again in a minute.", "max": 76 },
   "error.rateLimited": { "text": "The weather service is busy. Try again in a minute.", "max": 68 },
+
+  "error.openmeteo.rate_limited.body": { "text": "The weather service is busy. Try again in a minute.", "max": 68 },
+  "error.openmeteo.rate_limited.status": { "text": "Weather service is busy. Showing earlier forecast.", "max": 56 },
+  "error.openmeteo.timeout.body": { "text": "The weather service is slow to answer. Try again.", "max": 68 },
+  "error.openmeteo.timeout.status": { "text": "Slow connection. Showing earlier forecast.", "max": 50 },
+  "error.openmeteo.network.body": { "text": "Couldn't reach the weather service. Check your connection and try again.", "max": 84 },
+  "error.openmeteo.network.status": { "text": "Couldn't refresh. Showing earlier forecast.", "max": 50 },
+  "error.openmeteo.http.body": { "text": "The weather service had a problem. Try again in a few minutes.", "max": 76 },
+  "error.openmeteo.http.status": { "text": "Weather service problem. Showing earlier forecast.", "max": 56 },
+  "error.openmeteo.bad_response.body": { "text": "The weather service sent data we can't read. Try again later.", "max": 76 },
+  "error.openmeteo.bad_response.status": { "text": "Couldn't read new data. Showing earlier forecast.", "max": 56 },
 
   "hourly.title": { "text": "Hourly details", "max": 22 },
   "hourly.table.caption": { "text": "Hourly forecast for {day}", "max": 40 },

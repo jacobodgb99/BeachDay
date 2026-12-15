@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Beach Day</title>
+  <!-- Beach Day app icon, master art. Owner: Sable. Replaces Pip's placeholder public/icons/source.svg
+       (copy this file over it, then run node src/pwa/make-icons.mjs).
+       Rules it follows (Pip's pipeline renders ONE drawing for "any", "maskable" and apple-touch):
+       - a full-bleed square, no transparency, no text, no rounded corners (the OS masks it);
+       - every shape that matters sits inside the maskable safe zone: a circle of radius 40% (204.8) around (256,256).
+         Farthest essential point here: the glow edge at about 139 from the centre.
+       Palette: sky #6CCBF0 to #FFE7B0, sun #FFE27A to #FFB22E, sea #1798D1 to #0A5FB4, foam white. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6CCBF0"/>
+      <stop offset="0.6" stop-color="#FFE7B0"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1798D1"/>
+      <stop offset="1" stop-color="#0A5FB4"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#FFB22E"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="256" cy="300" r="132" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="256" cy="300" r="96" fill="url(#sun)"/>
+  <path d="M0 300 C64 292 128 308 192 300 S320 292 384 300 S480 308 512 300 V512 H0 Z" fill="url(#sea)"/>
+  <path d="M166 352 q30-26 60 0 t60 0 t60 0" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M184 404 q24-22 48 0 t48 0 t48 0" fill="none" stroke="#E6F6FC" stroke-opacity="0.85" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
