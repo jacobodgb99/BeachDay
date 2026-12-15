@@ -358,14 +358,14 @@ Create at GitHub → Settings → Developer settings → **Fine-grained tokens**
 
 ### 5.4 Allow-list of paths agents may change
 
-Enforced in `_lib/allowlist.ts`, at **proposal time and again at approve time** (§4 check #11). Deny wins over allow. The authoritative list is the security expert's ([`console-rules.md`](security/console-rules.md) §3); this copy matches it as of 2026-12-14:
+Enforced in `netlify/functions/_lib/allowlist.ts` (`validateProposalFiles`), at **proposal time and again at approve time** (§4 check #11). Deny wins over allow. **The code is the authority** for the exact list (tested in `tests/unit/security/allowlist.test.ts`); the security expert's rules are in [`console-rules.md`](security/console-rules.md) §3. This copy matches both as of 2026-12-15 (build wave 1):
 
 ```ts
 export const ALLOW = [
   "src/**", "public/**", "index.html",          // app code & assets
   "tests/**", "docs/**", "README.md",
 ];
-export const DENY = [                           // deny wins over allow
+export const DENY = [                           // deny wins over allow; matched case-insensitively
   // server, build and config
   "netlify/**", "netlify.toml", "public/_headers", "public/_redirects",
   ".claude/**", ".github/**", "package.json", "package-lock.json", "pnpm-lock.yaml",
@@ -378,17 +378,36 @@ export const DENY = [                           // deny wins over allow
   "src/auth/**", "auth/**", "public/auth/**", "supabase/**", "src/types/auth.ts",
   // the rules and the tests that enforce them
   "docs/decisions.md", "docs/security/**", "tests/security/**",
+  // added in build wave 1 (2026-12-15): config files at any depth, build scripts
+  "**/netlify.toml", "**/_headers", "**/_redirects", "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml",
+  "**/yarn.lock", "**/.npmrc", "**/.nvmrc", "**/vite.config.*", "**/vitest.config.*", "**/vitest.workspace.*",
+  "**/playwright.config.*", "**/postcss.config.*", "**/tsconfig*.json", "scripts/**",
+  // git and editor metadata
+  "**/.git", "**/.git/**", "**/.gitattributes", "**/.gitmodules", "**/.vscode/**", "**/.idea/**", "**/.husky/**", "**/.devcontainer/**",
+  // more key material
+  "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*", "**/.netrc",
+  // install metadata, and files that would shadow the console, /auth/, /api/ or app links
+  "public/manifest.webmanifest",
+  "public/console/**", "public/console.*", "public/auth.*", "public/api/**", "public/.well-known/**",
+  // the Functions' compile-time contract and the tests that hold these rules
+  "src/types/console.ts", "tests/unit/security/**", "tests/auth/**",
 ];
 ```
 
+The root entries (`package.json`, `netlify.toml`, …) are kept here for readability; the code folds them into the `**/` patterns, which also match at the root. DENY is matched **case-insensitively** (so `Src/Auth/x.ts` or `.GIT/config` can't slip through on a case-insensitive checkout); ALLOW stays case-sensitive.
+
 **Path rules.** Reject absolute paths, `..` and `.` segments, backslashes, NUL, drive letters, non-normalised paths and paths over 200 characters; at most 10 files per proposal and 200 KB per file; no binary or non-UTF-8 content. The action is `create`, `update` or `delete` only.
+- A path may contain only ASCII letters, digits, `.`, `_`, `-` and `/` (no `%`-encoding, spaces, Unicode look-alikes, invisible characters, `:` or `~`). No segment may end in `.` or be a Windows device name (`con`, `nul`, …).
+- No path twice in one proposal (ignoring case), and no path that is a directory of another.
+- A file object has only `path`, `action`, `content` and (stored proposals) `oldContent`; anything else (`mode`, `sha`, …) is rejected. The commit writes tree entries with mode `100644` only (no symlinks, submodules or executables).
 
 **Content rejected:**
 - `sk-ant-`, `github_pat_`, `gh[pousr]_`, private keys (`BEGIN … PRIVATE KEY`), `sb_secret_`, and any JWT whose payload says `"role":"service_role"`.
-- `process.env` in `src/**`.
-- **The Supabase session storage key** (`sb-<ref>-auth-token`, and its `…-code-verifier`) anywhere outside `src/auth/**`. Only the sign-in client may name where the lead's tokens live.
+- `process.env` and `Netlify.env` in all browser code (`src/**`, `public/**`, `index.html`).
+- **The Supabase session storage key** (`sb-<ref>-auth-token`, and its `…-code-verifier`) anywhere outside `src/auth/**`; in code files (not `.md`/`.txt`) any `auth-token` or `code-verifier` fragment, so the key can't be assembled from pieces. Only the sign-in client may name where the lead's tokens live.
+- NUL and other control characters (except tab, LF, CR, FF), lone surrogates, and **Trojan Source** bidi controls and invisible characters (U+202A–202E, U+2066–2069, U+200B, U+2060, U+FEFF after the start, Hangul fillers): they make the diff the lead reviews differ from the code that runs (CVE-2021-42574).
 
-**Red flags (shown, not blocking):** storage or cookie access, the word "supabase", navigation or `sendBeacon`, `eval` / `new Function`, new `<script>`, `<iframe>` or workers, and absolute URLs to hosts other than Open-Meteo and NWS. The review screen shows a "touches sensitive APIs" badge, and the Approve confirmation names each flag. Why: the lead's tokens live in `localStorage` on the same origin as every allowed file (console rules §10).
+**Red flags (shown, not blocking; `RedFlagKind`):** `storage` (storage, cookies, Cache API, `navigator.storage`), `supabase` (the word, `getSession()`, token fields, imports from an `/auth/` module), `navigation` (navigation, `sendBeacon`, `postMessage`, meta refresh, forms), `dynamic_code` (`eval`/`new Function`, HTML sinks, non-literal `import()`, `javascript:`, obfuscation helpers), `new_script` (new `<script>`, frames, objects, workers, `serviceWorker.register`, `modulepreload`) and `external_host` (absolute URLs to hosts other than Open-Meteo, `weather.gov` and `www.w3.org`, including protocol-relative and userinfo forms). `new_script` and `external_host` count only what the old file didn't have: the console passes `oldContent` when it stores the proposal and at Approve, and stores the flags computed that way. Flags are computed for every created or updated file except `.md` and `.txt`. The review screen shows a "touches sensitive APIs" badge, and the Approve confirmation names each flag. Why: the lead's tokens live in `localStorage` on the same origin as every allowed file (console rules §10).
 
 A runnable regex copy of these rules, with tests: `knowledge/agent-console-engineer/examples/02-tool-loop-propose-change`. The full glob matcher and scans: `knowledge/security-expert/examples/03-path-allowlist-and-secret-scan`.
 
@@ -402,6 +421,7 @@ What's new, and why:
 - **`src/types/auth.ts`:** denied (security expert's decision). Functions import only types from `src/**`, so a change there can't alter runtime behaviour, but it could loosen the compile-time checks on the guard.
 - **`auth/**`, `public/auth/**`:** anything the build would serve under `/auth/` runs on our origin and receives `?code=` or `token_hash` (review D5). The landing's HTML is the Vite entry **`auth/index.html`** (repo root, like `console/index.html`), with its logic in `src/auth/**`; today nothing lives in `public/auth/`. Root `auth/` isn't on ALLOW either, but the explicit deny keeps a future ALLOW change from opening it.
 - **`tests/security/**`:** an agent mustn't be able to weaken the tests that hold these rules.
+- **Build wave 1 additions** (config at any depth, `scripts/**`, git/editor metadata, `public/manifest.webmanifest`, the `public/console*`, `public/auth.*`, `public/api/**` and `public/.well-known/**` shadows, `src/types/console.ts`, `tests/unit/security/**`, `tests/auth/**`): the reasons are in console rules §3 "Additions in build wave 1".
 - **`tests/**` stays allowed only while the Netlify build runs no tests.** If the build ever runs tests, `tests/**` moves to DENY, because test code would run with every env var visible (Free plan, [D-004](decisions.md)). Whoever adds tests to the build (netlify-engineer) changes the allow-list in the same change, with Ward.
 - **Functions import only types from `src/**`** (`import type` / `export type` / `{ type A }`), so an approved agent change never runs next to the secrets. Enforced in CI (console rules §5).
 
