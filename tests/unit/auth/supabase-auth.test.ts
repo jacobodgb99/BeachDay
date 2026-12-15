@@ -1,6 +1,8 @@
 // Unit tests for netlify/functions/_lib/supabase-auth.ts (Juno). Test ids from docs/05-testing-and-accessibility.md §1.3:
 // AUTH-API (the verifier's rows), AUTH-ENV, AUTH-APR (#4-#7 and the re-auth constants). All offline: a local ES256 key, a fake
 // Supabase behind an injected fetch that records every call. Ported from knowledge/supabase-auth-engineer/examples/02-function-guard-jwt.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkSupabaseEnv,
@@ -546,4 +548,68 @@ describe("contract codes only (AUTH-API-25) and logs", () => {
     const r = rig({}, { log: () => { throw new Error("log sink down"); } });
     expectFail(await r.verify("", "standard"), 401, "no_token");
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+describe("AUTH-API-90 canary: why the guard never relies on getClaims() alone (pinned supabase-js)", () => {
+  // When either case fails after a supabase-js upgrade, re-read auth.md §5 before changing the guard. Ported from
+  // knowledge/supabase-auth-engineer/examples/02-function-guard-jwt ("FACT" tests).
+  const client = async (sb: FakeSupabase) => {
+    const { createClient } = await import("@supabase/supabase-js");
+    return createClient(TEST_SUPABASE_URL, TEST_PUBLISHABLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: sb.fetch },
+    });
+  };
+
+  it("AUTH-API-90 (a): getClaims() accepts a wrong iss and aud (signature and exp only), with no network call", async () => {
+    const sb = fakeSupabase({ signer });
+    const token = await mintAccessToken(signer, { nowS: Math.floor(Date.now() / 1000), claims: { iss: "https://evil.example/auth/v1", aud: "some-other-app" } });
+    const { data, error } = await (await client(sb)).auth.getClaims(token, { jwks: signer.jwks as { keys: never[] } });
+    expect(error).toBeNull();
+    expect(data?.claims.iss).toBe("https://evil.example/auth/v1");
+    expect(sb.calls).toHaveLength(0);
+    // Our verifier refuses the same token.
+    const r = rig();
+    expectFail(await r.verify(await lead({ iss: "https://evil.example/auth/v1", aud: "some-other-app" }), "standard"), 401, "invalid_token");
+  });
+
+  it("AUTH-API-90 (b): getClaims() sends an HS256 token to GET /auth/v1/user instead of refusing it locally", async () => {
+    const sb = fakeSupabase({ signer, userMode: 401 });
+    const token = hs256Token("y".repeat(40), defaultClaims(Math.floor(Date.now() / 1000), { sub: LEAD_ID }));
+    const { data, error } = await (await client(sb)).auth.getClaims(token, { jwks: signer.jwks as { keys: never[] } });
+    expect(data).toBeNull();
+    expect(error).toBeTruthy();
+    expect(sb.calls.map((c) => c.path)).toEqual([USER]);
+    // Our verifier refuses it from the header, with zero calls (AUTH-API-07).
+    const r = rig();
+    expectFail(await r.verify(token, "standard"), 401, "invalid_token");
+    expect(r.sb.calls).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------
+describe("AUTH-RLS-16: grants and policies on the real project (manual, once; doc 05 §1.7 check 6)", () => {
+  // PGlite has no Supabase default privileges, so the live project is checked by hand after `supabase/migrations/` is applied.
+  // Run in the Supabase SQL editor (read-only) and compare with the repo-side expectations asserted below:
+  //   select grantee, privilege_type from information_schema.role_table_grants
+  //     where table_schema = 'public' and table_name = 'profiles' and grantee in ('anon', 'authenticated', 'public', 'service_role')
+  //     order by 1, 2;
+  //   → exactly one row: authenticated | SELECT
+  //   select policyname, cmd, roles, qual, with_check from pg_policies where schemaname = 'public' and tablename = 'profiles';
+  //   → exactly one row: SELECT, {authenticated}, qual (( SELECT auth.uid() AS uid) = id), with_check null
+  //   select relrowsecurity from pg_class where oid = 'public.profiles'::regclass;   → true
+  // Record the output in the setup record (auth.md §14 step 9). Owner of the run: the lead, with Tess; reviewer: Ward.
+  const migration = readFileSync(join(import.meta.dirname, "../../../supabase/migrations/20261214202923_profiles.sql"), "utf8");
+  const sql = migration.replace(/--.*$/gm, "");
+
+  it("AUTH-RLS-16 (repo side): the migration declares exactly what the live check expects", () => {
+    expect(sql).toMatch(/revoke all on table public\.profiles from public, anon, authenticated, service_role;/);
+    expect(sql.match(/\bgrant\s+[a-z ,]+\s+on table public\.profiles/gi)).toEqual(["grant select on table public.profiles"]);
+    expect(sql).toMatch(/alter table public\.profiles enable row level security;/);
+    expect(sql.match(/create policy/gi)).toHaveLength(1);
+    expect(sql).toMatch(/for select\s+to authenticated\s+using \(\s*\(select auth\.uid\(\)\) = id\s*\)/i);
+  });
+
+  it.skip("AUTH-RLS-16 (live): run the three catalog queries above on the real project; manual by design, never in CI", () => {});
 });
