@@ -1,7 +1,7 @@
 # Auth flows, states and copy
 
 Owner: Wren (UX). Visuals: Sable (not started). Build: Remy (screens), Otto (console states), supabase-auth-engineer (`src/auth/**`). Tests: Tess.
-Status: **design only**, written 2026-12-11. It describes the Supabase Auth design that is **proposed** in D-007 (Proposed, not accepted; see `docs/decisions.md` and `docs/architecture/auth.md`, both being drafted by Ellis). Nothing here changes the app until the lead accepts D-007 and the build phase starts.
+Status: **design only**, written 2026-12-11, fix round 2026-12-15 after Ward's review (`docs/security/reviews/2026-12-11-supabase-auth-design.md`, D7 to D9). It describes the Supabase Auth design of D-007 (**Accepted 2026-12-14**; see `docs/decisions.md` and `docs/architecture/auth.md`). Nothing here changes the app until the build phase starts. The lead's questions stay open: MFA (L2), sign-up on or off (L4) and the password length (section 9).
 Copy: every string below is a key in `knowledge/ux-designer-apple-hig/examples/02-copy-deck-lint/copy.auth.en.json` (English, with character budgets) and `copy.auth.es.json` (Spanish draft). `src/ui/strings.ts` is not touched in this phase. Remy merges the keys in the build phase.
 
 ## 1. The short version
@@ -140,25 +140,25 @@ Why one screen for every case: an attacker must not learn which emails are regis
 
 Focus order: Code, Confirm code, Send again, Use a different email, Close (heading first, as always). Use a different email returns to the form with the email filled in.
 
-**When sign-up is closed.** The lead may turn off "Allow new users to sign up" ("Users will be able to sign up. If this config is disabled, only existing users can sign in.", [general configuration](https://supabase.com/docs/guides/auth/general-configuration)). Whether to do so is still open: it is lead decision L4 in `docs/architecture/auth.md` §15, driven by Ward's TH-19 (the orchestrator called it L3). This design works either way.
+**When sign-up is closed.** The lead may turn off "Allow new users to sign up" ("Users will be able to sign up. If this config is disabled, only existing users can sign in.", [general configuration](https://supabase.com/docs/guides/auth/general-configuration)). Whether to do so is still open: it is lead decision L4 in `docs/architecture/auth.md` §15, driven by Ward's TH-19. This design works either way.
 
 | State | Trigger | Shows | Announce | Next |
 |---|---|---|---|---|
 | Open | Sign-up on (default) | 4.2 as above | none | |
-| Closed, known in advance | The build carries a flag that says sign-up is closed (a public setting like the project URL; who owns it: Ellis and Penny, to decide) | The **Create an account** link (`auth.action.createInstead`) is not shown, in the sheet or on the Agents page. Sign in and Forgot password are unchanged. The Google button stays, because it still signs in people who already have an account | none | |
+| Closed, known in advance | A committed constant says sign-up is closed (for example `SIGN_UP_OPEN` in `src/auth/config.ts`). **Owner: Juno**, changed through git; it is not a `VITE_*` variable (Ward's D9). It is **UX only**: the Supabase setting "Allow new users to sign up" is the real control, and the two must match | The **Create an account** link (`auth.action.createInstead`) is not shown, in the sheet or on the Agents page. Sign in and Forgot password are unchanged. The Google button stays, because it still signs in people who already have an account | none | |
 | Closed, found out by trying | `signup_disabled` from a sign-up request, or a Google return that fails because the account would be new | A notice in the view (heading plus text): `auth.signUp.closed.title` and `auth.signUp.closed.body`, with buttons **Sign in instead** (`auth.action.signInInstead`) and **Back to the forecast** | alert | Sign in |
 
 Copy rules for the closed state: it says nothing about any particular email, so it cannot reveal whether an account exists. `signup_disabled` is documented as "Sign ups (new account creation) are disabled on the server" ([error codes](https://supabase.com/docs/guides/auth/debugging/error-codes)); that it returns the same answer for an email that already has an account: to verify. The Google case (what error a new Google user gets when sign-up is closed): to verify; until then it falls back to `auth.google.failed`. The sign-in view's intro (`auth.account.signedOutIntro`) stays true in both cases. If sign-up is closed, a stranger who finds the Account button sees only Sign in, which is the point.
 
 ### 4.3 The sign-up link landing (`/auth/confirm?token_hash=…&type=email`)
 
-This is the fallback to typing the code. The link in the sign-up email opens a full page that **only verifies, behind a button tap** (`docs/architecture/auth.md` §7). The tap matters: some mail providers open links to scan them, which "uses up" a link that verifies on load ([email templates](https://supabase.com/docs/guides/auth/auth-email-templates)). The link works in any browser or app, because it does not depend on a code verifier. The cost: the person lands signed out and is told to sign in.
+This is the fallback to typing the code. The link in the sign-up email opens a full page that **only verifies, behind a button tap** (`docs/architecture/auth.md` §7). The tap matters: some mail providers open links to scan them, which "uses up" a link that verifies on load ([email templates](https://supabase.com/docs/guides/auth/auth-email-templates)). The link works in any browser or app, because it does not depend on a code verifier. The cost: the person lands signed out and is told to sign in. That is on purpose (Ward's D7): the link opens in whatever browser the mail app picked, maybe on a device that isn't theirs, so a session left there would be a standing refresh token.
 
 | State | Trigger | Shows | Announce | Next |
 |---|---|---|---|---|
 | Ready | Page loads with `token_hash` and `type=email` | `<h1>` `auth.confirm.title`, `auth.confirm.body`, button `auth.action.continue` | focus on the h1 | Tap Continue |
 | Verifying | Tap | Button text `auth.status.sending`, button `aria-disabled` | status | wait, at most 10 s |
-| Confirmed | `verifyOtp` succeeds | `<h1>` `auth.confirmed.title`, `auth.confirmed.linkBody`, buttons **Sign in** (`auth.action.signIn`, opens the app's sign-in) and **Back to the forecast** (`auth.action.backToForecast`) | focus on the h1 | Sign in |
+| Confirmed | `verifyOtp` succeeds, then `signOut({ scope: 'local' })` right away (no screen between) | `<h1>` `auth.confirmed.title`, `auth.confirmed.linkBody`, buttons **Sign in** (`auth.action.signIn`, opens the app's sign-in) and **Back to the forecast** (`auth.action.backToForecast`) | focus on the h1 | Sign in |
 | Link used or expired | `otp_expired` or the link was already used | 4.9 "Used or expired" | alert | Get a new link |
 | Unavailable | Network error, 5xx, timeout over 10 s | 4.8 | alert | Try again |
 
@@ -208,7 +208,7 @@ Why a per-address rate-limit error is shown as success: Supabase limits password
 
 **Step 3, the new-password form.** Two ways to reach it, then the same form:
 - **By code (primary).** On the check-your-email screen (4.2) the person types the code and taps Confirm code. The code is verified with `verifyOtp`, and the form replaces the code field in the same sheet.
-- **By link (fallback): `/auth/confirm?token_hash=…&type=recovery`.** The page first shows `<h1>` `auth.forgot.title`, `auth.confirm.body` and the button `auth.action.continue` (verify only after a tap, as in 4.3). Then it shows the form. The link works in any browser or app. The old design waited for a `PASSWORD_RECOVERY` event after a PKCE exchange; with `verifyOtp` this page does not need that event ([`docs/architecture/auth.md`](../../architecture/auth.md) §7; Supabase's own reset example uses the event, [reference](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail); whether it also fires after `verifyOtp`: to verify).
+- **By link (fallback): `/auth/confirm?token_hash=…&type=recovery`.** The page first shows `<h1>` `auth.forgot.title`, `auth.confirm.body` and the button `auth.action.continue` (verify only after a tap, as in 4.3). Then it shows the form, on the session that `verifyOtp` made (`type=recovery`), which exists only for this form. The link works in any browser or app. The old design waited for a `PASSWORD_RECOVERY` event after a PKCE exchange; with `verifyOtp` this page does not need that event ([`docs/architecture/auth.md`](../../architecture/auth.md) §7; Supabase's own reset example uses the event, [reference](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail); whether it also fires after `verifyOtp`: to verify).
 
 | State | Trigger | Shows | Announce | Next |
 |---|---|---|---|---|
@@ -218,15 +218,20 @@ Why a per-address rate-limit error is shown as success: Supabase limits password
 | Ready | Verified | `<h1>` `auth.recovery.title`, New password with Show password and `auth.hint.passwordLength`, submit `auth.action.saveNewPassword` | focus on h1 | Fill in, save |
 | Field error | Empty, or shorter than `{min}` | `auth.error.passwordRequired` or `auth.error.passwordShort` | focus on the field | Fix |
 | Saving | Valid submit | `auth.status.saving` | status | wait |
-| Done | `updateUser` succeeds | `<h1>` `auth.recovery.done`, button **Back to the forecast** | focus on h1 | |
+| Done, by code | `updateUser` succeeds, then `signOut({ scope: 'others' })`; this device stays signed in | `<h1>` `auth.recovery.done`, button **Back to the forecast** | focus on h1 | |
+| Done, by link | `updateUser` succeeds, then `signOut({ scope: 'global' })`; every session ends, this one too | `<h1>` `auth.recovery.doneLink`, buttons **Sign in** (`auth.action.signIn`) and **Back to the forecast** | focus on h1 | Sign in with the new password |
 | Too weak | `weak_password` | `auth.error.passwordWeak` under the field | focus on the field | Fix |
 | Same as old | `same_password` | `auth.error.passwordSame` under the field | focus on the field | Fix |
 | Link used or expired | Link only: `otp_expired` or already used | 4.9 "Used or expired" | alert | Get a new link |
 | Unavailable | Network error, 5xx | 4.8 | alert | Try again |
 
-After a successful change the person stays signed in on this device, which is why `auth.recovery.done` says "You're signed in" (the recovery session; to verify). **Decided (Ellis, `docs/architecture/auth.md` §6):** right after `updateUser` succeeds, `src/auth/` calls `signOut({ scope: 'others' })`, so every other session ends and this device keeps its own. The lead also turns on Supabase's "Password changed" notification email. The screens add nothing to the copy: ending other sessions is quiet, and the notification email tells the owner. Access tokens already issued elsewhere still work until they expire (up to 15 minutes), so no copy says other devices are locked out at once.
+**What happens to sessions (Ward's D7, `docs/security/reviews/2026-12-11-supabase-auth-design.md` §2).** The two ways in end differently:
+- **By code** (typed in the app the person is already using): right after `updateUser` succeeds, `src/auth/` calls `signOut({ scope: 'others' })`. Every other session ends and this device stays signed in, so `auth.recovery.done` says "You're signed in".
+- **By link** (`/auth/confirm?type=recovery`): the session exists only for the form. After `updateUser` succeeds, `src/auth/` calls `signOut({ scope: 'global' })`, so every session ends, including this one. The page says `auth.recovery.doneLink` ("Password changed. Sign in with your new password.") and offers **Sign in**. Why: the link opens in whatever browser the mail app picked, sometimes not the person's device, and a session left there would last. A fresh sign-in also gives a `password` sign-in method. If the person leaves the form unfinished, a `recovery` session stays in that browser; it never passes Approve.
 
-Focus order: heading, New password, Show password, Save new password. After "Done": heading, Back to the forecast.
+The lead also turns on Supabase's "Password changed" notification email. Ending sessions is quiet in the copy; the email tells the owner. Access tokens already issued elsewhere still work until they expire (up to 15 minutes), so no copy says other devices are locked out at once.
+
+Focus order: heading, New password, Show password, Save new password. After "Done": heading, Back to the forecast (by link: heading, Sign in, Back to the forecast).
 
 ### 4.6 Sign out
 
@@ -251,7 +256,7 @@ The signed-in view of the Account sheet:
 | Everywhere failed | Offline or server error | Alert `auth.error.offline` or `auth.unavailable.title`; the person **stays signed in** (supabase-js clears a global sign-out locally only after the server confirms) | alert | Try again |
 | On the Agents page | Sign out | The page replaces its content with the sign-in view and the status | status | |
 
-Supabase `signOut`: "the default `scope` is `'global'`", which ends every session on every device. `local` ends this device. `others` ends the rest ([reference](https://supabase.com/docs/reference/javascript/auth-signout)). **Decided (Ellis, `docs/architecture/auth.md` §6):** **Sign out** calls `signOut({ scope: 'local' })` and **Sign out everywhere** calls `signOut({ scope: 'global' })`, always with the scope written out because the default is `global`. `others` is used only after a password change (4.5). The reference also says: "There is no way to revoke a user's access token jwt until it expires." Neither the buttons nor the copy say access ends the instant they are tapped. No confirmation dialog: signing out loses nothing and signing in again takes seconds (HIG: alerts only for what people can't undo).
+Supabase `signOut`: "the default `scope` is `'global'`", which ends every session on every device. `local` ends this device. `others` ends the rest ([reference](https://supabase.com/docs/reference/javascript/auth-signout)). **Decided (Ellis, `docs/architecture/auth.md` §6):** **Sign out** calls `signOut({ scope: 'local' })` and **Sign out everywhere** calls `signOut({ scope: 'global' })`, always with the scope written out because the default is `global`. `others` is used only after a password change by code (4.5); after a password change by link the call is `global`, and after the sign-up link `local` (4.3). The reference also says: "There is no way to revoke a user's access token jwt until it expires." Neither the buttons nor the copy say access ends the instant they are tapped. No confirmation dialog: signing out loses nothing and signing in again takes seconds (HIG: alerts only for what people can't undo).
 
 Focus order: Close, Open the Agents page, Sign out, Sign out everywhere.
 Keys: `auth.account.title` (heading), `auth.account.button` (the toolbar button's name), `auth.account.signedInAs`, `auth.account.openAgents`, `auth.action.signOut`, `auth.action.signOutEverywhere`, `auth.hint.signOutEverywhere`, `auth.status.signingOut`, `auth.status.signedOut`, `auth.close`.
@@ -367,7 +372,7 @@ Focus order: heading, Back to the forecast, Sign out.
 
 ## 6. Copy
 
-All keys, with budgets and Spanish, are in `copy.auth.en.json` and `copy.auth.es.json` (97 keys). The rules behind them: plain words, sentence case, no exclamation marks, no filler, one vocabulary (sign in, sign out, Account), no concatenated sentences (placeholders only for email, seconds and the minimum length), and about 30 % room for Spanish. The lint checks all of them (AC-A13 in section 8). The lint script could not be run when this was written: see its README.
+All keys, with budgets and Spanish, are in `copy.auth.en.json` and `copy.auth.es.json` (98 keys). The rules behind them: plain words, sentence case, no exclamation marks, no filler, one vocabulary (sign in, sign out, Account), no concatenated sentences (placeholders only for email, seconds and the minimum length), and about 30 % room for Spanish. The lint checks all of them (AC-A13 in section 8). The lint script could not be run when this was written: see its README.
 
 Key examples that matter most:
 - `auth.checkEmail.reset`: "If an account exists for {email}, we've sent a code and a link to reset the password."
@@ -421,6 +426,7 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 - **AC-A8** Given a signed-in `user`, when the Agents page loads and `/api/agents` returns 403, then `auth.denied.title` shows and nothing else from the console.
 - **AC-A9** Given an expired refresh token, then the Agents page shows the expired panel and Approve is not retried; given only a network failure, then the person stays signed in.
 - **AC-A10** Given `/auth/confirm` with an expired or used `token_hash`, or `/auth/callback?code=` with no stored verifier, then the matching 4.9 screen shows and the URL no longer holds the code or `token_hash` afterwards. Given `/auth/confirm` with a good `token_hash`, then nothing is verified until the Continue button is tapped.
+- **AC-A10c** Given `/auth/confirm` with `type=email` and a good `token_hash`, when Continue is tapped, then the session is removed from the device right after `verifyOtp` and the page shows `auth.confirmed.linkBody` with Sign in. Given `type=recovery`, after the new password is saved the page shows `auth.recovery.doneLink`, every session is ended, and Sign in is offered. Given a reset by code, the device stays signed in and `auth.recovery.done` shows.
 - **AC-A10b** Given the check-your-email screen, then the code field has `autocomplete="one-time-code"`, accepts paste, and a wrong code shows `auth.error.codeInvalid` without saying whether the account exists.
 - **AC-A11** Given the Google button in each theme, then its label is exactly "Continue with Google", the G is `aria-hidden`, the hit area is at least 44 × 44 px, and it has the same width as the submit button.
 - **AC-A12** Given 200 % text and the Spanish deck at 320 px, then no auth screen truncates text or scrolls sideways.
@@ -430,7 +436,7 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 
 ## 9. Open questions for the lead
 
-1. **Minimum password length** (`{min}`): proposed **15** by Ellis (`docs/architecture/auth.md` §6), following OWASP ("shorter than 15 characters are considered to be weak" without MFA). Supabase's floor is 8. The lead may overrule; the copy only holds `{min}`.
+1. **Minimum password length** (`{min}`), still open: **15** is Ellis's proposal (`docs/architecture/auth.md` §6), following OWASP ("shorter than 15 characters are considered to be weak" without MFA). Supabase's floor is 8. The lead may overrule; the copy only holds `{min}`.
 2. **Terms and privacy.** We collect an email address. Do we need a privacy link on Create account, and who writes it? Not designed.
 3. **Delete my account.** Apple's HIG: "If you help people create an account within your app or game, you must also help them delete it, not just deactivate it." That binds native apps, but it is the right behaviour too. Not designed; it would add a button in the Account sheet and a server action that needs a secret key, which the plan forbids (the secret key is never used). So deletion would be a request to the lead for now.
 4. **What does a regular user get? Is sign-up open?** (Ellis's L4, Ward's TH-19, `docs/architecture/auth.md` §15.) Today a regular user gets only an account. If that stays so, "Create account" invites people to make an account that does nothing. Consider hiding Create account in the public app until there is a reason to have one, and leaving sign-in for the lead.
@@ -440,7 +446,7 @@ Motion: the view change in the sheet is a fade or nothing under `prefers-reduced
 
 ## 10. Verify list
 
-Not confirmed by the sources read, so not stated as fact above: the `signUp` response for an existing email; whether `email_not_confirmed` needs the right password first; Supabase's per-user rate limit on sign-up resend; email link and code lifetime, and the code's length and format; whether `PASSWORD_RECOVERY` also fires after `verifyOtp`; whether `verifyOtp` with a recovery `token_hash` leaves the person signed in on this device; whether mail scanners really consume a link; what a paused project returns; which CAPTCHA modes pass 3.3.8; iOS Home Screen app versus Safari storage and where email links open (Pip); `autocomplete="username"` on the sign-up email across managers (Tess).
+Not confirmed by the sources read, so not stated as fact above: the `signUp` response for an existing email; whether `email_not_confirmed` needs the right password first; Supabase's per-user rate limit on sign-up resend; email link and code lifetime, and the code's length and format; whether `PASSWORD_RECOVERY` also fires after `verifyOtp`; whether mail scanners really consume a link; what a paused project returns; which CAPTCHA modes pass 3.3.8; iOS Home Screen app versus Safari storage and where email links open (Pip); `autocomplete="username"` on the sign-up email across managers (Tess).
 
 ## Sources
 

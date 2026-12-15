@@ -282,24 +282,46 @@ test.describe("email links: /auth/confirm is the one landing for every email lin
     await expect(page.getByRole("link", { name: c("auth.action.backToForecast") })).toBeVisible();
     expect(verifyCalls(supabase.calls)).toEqual([{ token_hash: HASH.email, type: "email", gotrue_meta_security: {} }]);
     expect(supabase.calls.some((x) => x.path === "/auth/v1/token")).toBe(false); // no PKCE exchange: it needs no verifier
+    // D7: type=email signs this browser out locally right after verifyOtp (the page says "sign in"; the link may be open on someone else's device)
+    const paths = supabase.calls.map((x) => `${x.path}${x.search}`);
+    expect(paths.slice(paths.indexOf("/auth/v1/verify"))).toEqual(["/auth/v1/verify", "/auth/v1/logout?scope=local"]); // immediately after, nothing in between
+    expect(await page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)).toBeNull();
     expect(blocked).toEqual([]);
   });
 
-  test("a recovery link: Continue, set a new password, other sessions end, done", async ({ page, supabase }) => {
+  test("a recovery link: the session lives only for the form, then updateUser, then a global sign-out (D7)", async ({ page, supabase }) => {
     await page.goto(`/auth/confirm?token_hash=${HASH.recovery}&type=recovery`);
     await expect(page.getByRole("heading", { name: c("auth.forgot.title") })).toBeFocused();
     expect(supabase.calls).toEqual([]);
     await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
     await expect(page.getByRole("heading", { name: c("auth.recovery.title") })).toBeFocused();
+    // verifyOtp stored a session so updateUser can run; nothing is signed out yet
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout")).toEqual([]);
+    expect(await page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)).not.toBeNull();
     await expect(password(page, "auth.field.newPassword")).toHaveAttribute("autocomplete", "new-password");
     await page.evaluate(() => navigator.clipboard.writeText("pasted-from-a-password-manager"));
     await password(page, "auth.field.newPassword").focus();
     await page.keyboard.press("Control+V");                              // SC 3.3.8 on the page too
     await expect(password(page, "auth.field.newPassword")).toHaveValue("pasted-from-a-password-manager");
     await submit(page, "auth.action.saveNewPassword").click();
-    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeFocused();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.doneLink") })).toBeFocused(); // "Password changed. Sign in with your new password."
+    await expect(page.getByRole("link", { name: c("auth.action.signIn"), exact: true })).toBeVisible();
     expect(verifyCalls(supabase.calls)).toEqual([{ token_hash: HASH.recovery, type: "recovery", gotrue_meta_security: {} }]);
-    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search)).toEqual(["?scope=others"]);
+    // after updateUser succeeds: scope global (every device, this one too), never "others"
+    const paths = supabase.calls.map((x) => `${x.method} ${x.path}${x.search}`);
+    expect(paths.slice(paths.indexOf("PUT /auth/v1/user"))).toEqual(["PUT /auth/v1/user", "POST /auth/v1/logout?scope=global"]);
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search)).toEqual(["?scope=global"]);
+    expect(await page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)).toBeNull();
+  });
+
+  test("a recovery link whose new password is refused signs nobody out and keeps the form", async ({ page, supabase }) => {
+    supabase.behave.updatePassword = "weak";
+    await page.goto(`/auth/confirm?token_hash=${HASH.recovery}&type=recovery`);
+    await page.getByRole("button", { name: c("auth.action.continue"), exact: true }).click();
+    await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
+    await submit(page, "auth.action.saveNewPassword").click();
+    await expect(page.locator("#password-error")).toContainText(c("auth.error.passwordWeak"));
+    expect(supabase.calls.filter((x) => x.path === "/auth/v1/logout")).toEqual([]); // the global sign-out runs only after updateUser succeeds
   });
 
   test("AC-A10: a used link, a missing token and a type we never sent all show the expired screen and strip the URL", async ({ page, supabase }) => {
@@ -527,7 +549,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectNoAxeViolations(page, "confirm, new password, field error");
     await password(page, "auth.field.newPassword").fill(NEW_PASSWORD);
     await submit(page, "auth.action.saveNewPassword").click();
-    await expect(page.getByRole("heading", { name: c("auth.recovery.done") })).toBeVisible();
+    await expect(page.getByRole("heading", { name: c("auth.recovery.doneLink") })).toBeVisible();
     await expectNoAxeViolations(page, "confirm, password updated");
     supabase.behave.supabaseDown = true;
     await page.goto(`/auth/confirm?token_hash=${HASH.email}&type=email`);

@@ -2,7 +2,7 @@
 // Sources: Functions API https://docs.netlify.com/build/functions/api/ ,
 // rate limiting https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/ ,
 // AI Gateway https://docs.netlify.com/build/ai-gateway/overview/ ,
-// Supabase API keys https://supabase.com/docs/guides/api/api-keys (D-007, Proposed).
+// Supabase API keys https://supabase.com/docs/guides/api/api-keys (D-007, Accepted 2026-12-14).
 import type { Context } from "@netlify/functions";
 
 export class GuardError extends Error {
@@ -34,10 +34,15 @@ export function assertProduction(context: Pick<Context, "deploy">): void {
   }
 }
 
-// ---- Supabase (D-007, Proposed): the secret key must never exist; the public pair must look right ----
+// ---- Supabase (D-007, Accepted 2026-12-14): the secret key must never exist; the public pair must look right ----
 
-/** Variable NAMES that may never be set: they would hold a key that bypasses RLS. */
-const FORBIDDEN_NAME = /(^|_)SERVICE_ROLE|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT)/i;
+/**
+ * Variable NAMES that may never be set: they would hold a key that bypasses RLS.
+ * Canonical rule from the security review (docs/security/reviews/2026-12-11-supabase-auth-design.md F-03,
+ * docs/security/console-rules.md §6). Matches SUPABASE_SERVICE_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_SECRET_KEY,
+ * SUPABASE_JWT_SECRET, any *_SERVICE_ROLE / *_SERVICE_KEY name. Fails even when the value is empty.
+ */
+const FORBIDDEN_NAME = /(^|_)SERVICE_(ROLE|KEY)|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)/i;
 
 /** A legacy `service_role` key is a JWT whose payload says role=service_role. */
 function isLegacyServiceRoleJwt(value: string): boolean {

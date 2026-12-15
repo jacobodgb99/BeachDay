@@ -6,11 +6,11 @@ Owner: orchestrator (Morgan). Machine-checked plan: [`supabase-auth-plan.json`](
 
 The lead's request: users register and sign in with email and password (sign up, log in, log out, forgot password) and with **Continue with Google**. A `profiles` table, linked to `auth.users`, holds a `role` (`user` by default, `super_admin` for the lead). Row level security lets people read only their own row and never change their role. Only `super_admin` can open the Agents page, chat with agents or Approve. Every Netlify Function checks the Supabase access token **and** the role on every request. Only the project URL and the publishable key are used. The secret key is never used.
 
-**This phase is design only.** It covers agents, skills, knowledge and docs. It creates no `src/`, `netlify/functions/`, `netlify.toml`, `package.json` or `supabase/` files. SQL and TypeScript exist only as tested examples under `knowledge/`.
+**This phase is design only.** It covers agents, skills, knowledge and docs. It creates no `src/`, `netlify/functions/`, `netlify.toml` or `package.json` files. One exception, at the lead's direct request: `supabase/migrations/20261214202923_profiles.sql` (build step 6.1, written by Juno and tested on PGlite). Other SQL and TypeScript exist only as tested examples under `knowledge/`.
 
 Done when:
-- [ ] `supabase-auth-engineer` exists, with its own skills, a knowledge folder (sourced notes plus examples that run) and a row in `docs/agent-brains.md`. The validator reports 0 errors for 13 agents.
-- [ ] D-007 (and any amendment notes) is drafted in `docs/decisions.md` with status **Proposed** and sources. Only the lead accepts it.
+- [x] `supabase-auth-engineer` exists, with its own skills, a knowledge folder (sourced notes plus examples that run) and a row in `docs/agent-brains.md`. The validator reports 0 errors for 13 agents.
+- [x] D-007 (and any amendment notes) is drafted in `docs/decisions.md` with status **Proposed** and sources. Only the lead accepts it. **The lead accepted D-007 on 2026-12-14.**
 - [ ] Docs 03, 04, 05, README, the roster, CLAUDE.md, `docs/security/**`, `docs/design/ux/**` and the skills describe Supabase Auth consistently. The old password gate is gone or marked as superseded.
 - [ ] `bash knowledge/run-all-examples.sh` passes in full (baseline 35/35), plus the new examples.
 - [ ] The security review (T11) gives a go, and every finding is closed.
@@ -50,7 +50,7 @@ Baseline (to confirm with sources):
 5. **Bearer tokens instead of cookies.** The browser doesn't attach an `Authorization` header by itself, so classic CSRF doesn't reach `/api/*`. Keep the `Origin` check and the no-CORS policy as defence in depth. The new main risk is XSS stealing a token from storage, so the strict CSP and safe rendering become more important.
 6. Approve requires a recent sign-in (re-auth), checked from the token's `amr` timestamps or with `reauthenticate` (Ward decides, to verify). MFA (TOTP, `aal2`) for `super_admin` is an **option for the lead to decide**.
 7. Background jobs are verified at enqueue. The job record stores the user id and role and is signed with `JOB_HMAC_KEY`. The background Function trusts only a valid HMAC and can't re-verify a token that may have expired by then. The identity can be up to about 15 minutes stale, and this is documented. Approve still rejects the job HMAC.
-8. Google sign-in uses `signInWithOAuth({ provider: 'google' })` with the **PKCE** flow. The redirect allow-list holds the production URL (plus localhost for development). No Deploy Preview wildcard unless Ward accepts the risk. The Google client secret lives only in the Supabase dashboard.
+8. Google sign-in uses `signInWithOAuth({ provider: 'google' })` with the **PKCE** flow. The redirect allow-list holds exact production URLs only. ~~(plus localhost for development)~~ *Superseded by the security review (F-12): localhost goes only in a separate development Supabase project, and no wildcard is allowed at all (a `**` host pattern is an open redirect).* The Google client secret lives only in the Supabase dashboard.
 9. Env vars: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, both public, used by the browser and read by Functions too, so there is one source of truth. Plus `JOB_HMAC_KEY` (secret). `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET` are removed. Functions fail closed if `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY` or any `sb_secret_` value is set. The `dist/` scan fails on `sb_secret_` and on any JWT whose payload has `"role":"service_role"`.
 10. CSP `connect-src` adds `https://<project-ref>.supabase.co`. Sign-in now happens at Supabase, so `/api/session` is gone. Its Netlify rate-limit rule (one of 2 on Free) is reassigned, and Supabase's own Auth rate limits cover sign-in.
 11. D-001 ("no other servers, no third-party backends") is **amended by D-007**: hosted Supabase Auth plus one `profiles` table. Blobs stays the console's only data store. A paused Supabase project (Free plan inactivity, to verify) locks the lead out of the console but not the public beach app. Ellis documents the fallback.
@@ -61,30 +61,30 @@ Already recorded in the repo: `CONSOLE_COMMITS_ENABLED`, the production-only App
 
 | Wave | Task | Owner | Status |
 |---|---|---|---|
-| 1 | T1: new agent, skills, brains, roster, CLAUDE.md team table and owners, validator | meta-agent-builder (Kit) | todo |
-| 1 | T2: `knowledge/supabase-auth-engineer/` notes and examples, runner, knowledge README | meta-agent-builder (Kit) | todo |
-| 1 | T3: `docs/architecture/auth.md`, D-007 Proposed, docs/03, docs/README | software-architect (Ellis) | todo |
-| 1 | T4: `docs/design/ux/auth-flows.md` | ux-designer-apple-hig (Wren) | todo |
-| 1 | T5: OAuth and sessions in installed PWAs, service-worker rules for auth | mobile-pwa-expert (Pip) | todo |
-| 2 | T6: `docs/security/` threat model and console rules; retire the password-gate example; scan patterns | security-expert (Ward) | todo |
-| 2 | T7: docs/04 super_admin gate on every route; build order | agent-console-engineer (Otto) | todo |
-| 2 | T8: docs/05 auth test plan | qa-engineer (Tess) | todo |
-| 2 | T9: Netlify knowledge (env, CSP, rate limits, secret-key guard); review docs/03 §5 and §7 | netlify-engineer (Penny) | todo |
-| 3 | T10: update existing skills and CLAUDE.md rules; apply runner and README lines | meta-agent-builder (Kit) | todo |
-| 3 | T11: security review of T1–T9 | security-expert (Ward) | todo |
-| 4 | T12: close the board, final checks, commit and push | orchestrator, then the main session | todo |
+| 1 | T1: new agent, skills, brains, roster, CLAUDE.md team table and owners, validator | meta-agent-builder (Kit) | done |
+| 1 | T2: `knowledge/supabase-auth-engineer/` notes and examples, runner, knowledge README | meta-agent-builder (Kit) | done |
+| 1 | T3: `docs/architecture/auth.md`, D-007 Proposed, docs/03, docs/README | software-architect (Ellis) | done |
+| 1 | T4: `docs/design/ux/auth-flows.md` | ux-designer-apple-hig (Wren) | done |
+| 1 | T5: OAuth and sessions in installed PWAs, service-worker rules for auth | mobile-pwa-expert (Pip) | done |
+| 2 | T6: `docs/security/` threat model and console rules; retire the password-gate example; scan patterns | security-expert (Ward) | done |
+| 2 | T7: docs/04 super_admin gate on every route; build order | agent-console-engineer (Otto) | done |
+| 2 | T8: docs/05 auth test plan | qa-engineer (Tess) | done |
+| 2 | T9: Netlify knowledge (env, CSP, rate limits, secret-key guard); review docs/03 §5 and §7 | netlify-engineer (Penny) | done |
+| 3 | T10: update existing skills and CLAUDE.md rules; apply runner and README lines | meta-agent-builder (Kit) | done |
+| 3 | T11: security review of T1–T9 | security-expert (Ward) | done |
+| 4 | T12: close the board, final checks, commit and push | orchestrator, then the main session | in progress |
 
 Fix-ups from T9 and T11 go back to the file owner as an extra round inside wave 3 or 4. Sable (visual spec of the auth forms) and the build itself are deferred to the build phase (§6).
 
 ## 5. Questions for the lead
 
-1. **Accept D-007** (and the D-001/D-004 amendment notes) once they are drafted. Until then, the docs describe Supabase Auth as *proposed*.
+1. ~~**Accept D-007**~~ **Done: accepted by the lead on 2026-12-14.** The questions below stay open.
 2. **MFA for `super_admin`?** TOTP is the option. Recommended, because this account can commit to `main`.
 3. **What does a regular `user` get?** Today only an account. Is sign-up open to everyone, and should there be a CAPTCHA against sign-up abuse?
-4. **Deploy Previews in the redirect allow-list?** Recommended: no.
+4. ~~**Deploy Previews in the redirect allow-list?**~~ *Superseded by the security review (F-12): no Deploy Preview or wildcard redirect URLs; use exact URLs only.*
 5. **Custom SMTP provider.** It is needed for sign-up and reset emails to reach the public, and it is another third-party service.
 
-## 6. Build phase (after the lead accepts D-007; not started)
+## 6. Build phase (D-007 accepted 2026-12-14; step 1 started: the profiles migration exists)
 
 In order, each with tests and a security review:
 1. `supabase/` migrations (profiles, trigger, RLS, revokes). Owner: supabase-auth-engineer, tested in CI like the PGlite example.

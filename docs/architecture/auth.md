@@ -1,8 +1,8 @@
 # Auth architecture: Supabase Auth for the Agent Console
 
-> **Status: Proposed.** This describes the design in [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) ("Supabase Auth replaces the console password gate"), which the project lead has **not accepted yet**. Until then the accepted design is the password gate in [doc 04 §5.2](../04-agent-console.md). Nothing here is built: this phase is design only (no `src/`, `netlify/functions/` or `supabase/` files).
+> **Status: Accepted (2026-12-14).** This is the design of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) ("Supabase Auth replaces the console password gate"), which the project lead accepted on 2026-12-14. It supersedes the password gate in [doc 04 §5.2](../04-agent-console.md). Accepting D-007 did **not** decide the lead's open items in §15 (MFA L2, console origin L3, sign-up L4, password length L5, and the rest): each stays open until the lead answers it. Nothing here is built yet: the build phase starts when the security expert's conditions in [`security/reviews/2026-12-11-supabase-auth-design.md`](../security/reviews/2026-12-11-supabase-auth-design.md) §4.1 hold, and commits stay off until the release gate in [console rules §11](../security/console-rules.md) passes.
 >
-> Owner: software-architect (Ellis). Drafted 2026-12-11. Reviewers: security-expert (Ward, release veto), netlify-engineer (Penny, §9–§11), supabase-auth-engineer (author of `_lib/supabase-auth.ts`, `src/auth/**`, `supabase/**`).
+> Owner: software-architect (Ellis). Drafted 2026-12-11; fix round for Ward's review (D1, D2, D5–D9) applied 2026-12-15. Reviewers: security-expert (Ward, release veto), netlify-engineer (Penny, §9–§11), supabase-auth-engineer (author of `_lib/supabase-auth.ts`, `src/auth/**`, `supabase/**`).
 
 Facts below are quoted from official docs (links in Sources at the end). Things not yet checked against the live service are marked **to verify**.
 
@@ -24,7 +24,7 @@ No new server: Supabase is a hosted service like Open-Meteo, GitHub and the Clau
 
 ## 2. Contract (types first)
 
-Proposed shared types, build-phase home `src/types/auth.ts` (architect-owned). Functions import them with `import type` only. Type-checked on 2026-12-11 with TypeScript 7.0.2 and the strict baseline from `knowledge/software-architect/docs/typescript-strictness.md`. A must-fail file (status `418`, role `"admin"`, reading `caller` from a failure) gave exactly three errors. Re-checked on 2026-12-14 after adding `mfa_required` (Ward's new code): the contract compiles, the same three errors, and `"mfa_required"` is accepted as an `AuthFailureCode`.
+Shared types, build-phase home `src/types/auth.ts` (architect-owned). Functions import them with `import type` only. Type-checked on 2026-12-11 with TypeScript 7.0.2 and the strict baseline from `knowledge/software-architect/docs/typescript-strictness.md`. A must-fail file (status `418`, role `"admin"`, reading `caller` from a failure) gave exactly three errors. Re-checked on 2026-12-14 after adding `mfa_required` (Ward's new code): the contract compiles, the same three errors, and `"mfa_required"` is accepted as an `AuthFailureCode`.
 
 ```ts
 /** The only two roles. Stored in public.profiles.role, never in a token or user_metadata. */
@@ -45,9 +45,9 @@ export type AuthFailureCode =
   | "invalid_token"     // 401: bad signature/alg/iss/aud/role/exp, or Auth server rejects it
   | "reauth_required"   // 401: Approve needs a sign-in within REAUTH_WINDOW_S (console rules §1.1)
   | "mfa_required"      // 401: Approve needs aal2, only if the lead turns MFA on (console rules §1.2)
-  | "not_super_admin"   // 403: valid user, role is not super_admin (or no profile row)
+  | "not_super_admin"   // 403: valid user, but not exactly one profile row with role super_admin (zero or two rows: same code)
   | "auth_unavailable"  // 503: JWKS, Auth or Data API unreachable (e.g. paused project)
-  | "misconfigured";    // 500: a forbidden secret is set, or the public pair is missing/wrong
+  | "misconfigured";    // 500: every env-guard failure: a forbidden secret is set, or the public pair is missing/wrong
 
 export type AuthResult =
   | { readonly ok: true; readonly caller: VerifiedCaller }
@@ -55,6 +55,24 @@ export type AuthResult =
 
 /** How strict a route is. `approve` adds the Auth-server check and the re-auth window. */
 export type GuardLevel = "standard" | "approve";
+
+/** Refusals requireSuperAdmin makes itself, from the request, env and deploy context, before verifyAccessToken (console rules §1 #1–#3). */
+export type GateFailureCode =
+  | "job_mac_not_accepted" // 403: an `x-job-mac` header on any browser route (#1; Approve repeats it)
+  | "not_production"       // 403: Approve outside context.deploy.context === "production" (#2, D-003)
+  | "commits_disabled";    // 403: Approve while CONSOLE_COMMITS_ENABLED !== "true" (#3)
+
+/** Required third argument at the `approve` level: the Function passes `context.deploy.context`. */
+export interface ApproveGuardOptions {
+  readonly deployContext: string;
+}
+
+/** _lib/supabase-auth.ts (Juno): token checks, profile read and, at `approve`, #4–#7. Builds no Response. */
+export declare function verifyAccessToken(token: string, level: GuardLevel): Promise<AuthResult>;
+
+/** _lib/auth.ts (Otto): every Function except agent-run. A refusal comes back as a ready JSON Response. */
+export declare function requireSuperAdmin(req: Request, level: "standard"): Promise<VerifiedCaller | Response>;
+export declare function requireSuperAdmin(req: Request, level: "approve", opts: ApproveGuardOptions): Promise<VerifiedCaller | Response>;
 
 /** Identity stored with a queued job (Blobs `jobs/{id}`), MACed with JOB_HMAC_KEY. */
 export interface JobIdentity {
@@ -66,9 +84,12 @@ export interface JobIdentity {
 }
 ```
 
+Response bodies (Ward's D1, D2): a refusal is `{"error": "<code>"}` with `Cache-Control: no-store`, and `<code>` is always an `AuthFailureCode`, a `GateFailureCode` or another code in doc 04 §5.2's failure list. Never prose, upstream detail or an internal sub-code. A wrong role, a missing profile row and two rows all give **`403 not_super_admin`** (no `no_profile`, no `forbidden`). **Every** env-guard failure, including a missing or wrong public pair, gives **`500 misconfigured`** (no `publishable_key_invalid`, no per-secret code); the finer reason goes only to the log, as variable **names**.
+
 Module boundaries:
-- `netlify/functions/_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward): `verifyAccessToken(token, level): Promise<AuthResult>`. It does token checks, the profile read and, at `approve`, the Auth-server check. It does no HTTP response building.
-- `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward): `requireSuperAdmin(req, level)`. It reads the bearer header, runs the env guard (§10), calls `verifyAccessToken`, maps failures to JSON responses, and checks `role === "super_admin"`. **Every** Function calls it first, except the background runner (§8).
+- `netlify/functions/_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward): `verifyAccessToken(token, level): Promise<AuthResult>`. It does the local token checks, the profile read and, at `approve`, #4 real `session_id`, #5 re-auth window, #6 `aal2` (only if MFA is on) and #7 the Auth-server check (`getUser`), in that order. It does no HTTP response building.
+- `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward): `requireSuperAdmin(req, "standard")` or `requireSuperAdmin(req, "approve", { deployContext })`. It runs the env guard (§10) and the request guard (doc 04 §5.2), reads the bearer header, calls `verifyAccessToken`, maps failures to JSON responses, and checks `role === "super_admin"`. **Every** Function calls it first, except the background runner (§8).
+- **Approve order (Ward's D6; the order wins and the contract adapts):** at `approve`, `requireSuperAdmin` runs console rules §1 #1–#3 (no `x-job-mac`, production deploy context, `CONSOLE_COMMITS_ENABLED === "true"`) from the request, env and `deployContext` alone, **before** it reads the bearer header or calls `verifyAccessToken(token, "approve")`. So a refusal for a Deploy Preview or a closed kill switch makes **zero** Data API, Auth-server and GitHub calls (AUTH-APR-05/06), and a Deploy Preview request with no token gets `403 not_production`, not `401 no_token`. The env guard (`500 misconfigured`) still answers before everything.
 - `src/auth/**` (supabase-auth-engineer): the browser client and the sign-in, sign-up, OAuth, reset and sign-out calls. No rendering.
 - Screens: `src/ui/**` (Remy) and `console/**` (Otto), from Wren's flows (`docs/design/ux/auth-flows.md`).
 
@@ -81,12 +102,14 @@ Browser (app or /console/)
   │
   │ 2. fetch('/api/…', { headers: { Authorization: 'Bearer <access token>' } })   (same origin)
   ▼
-Netlify Function ── requireSuperAdmin(req, level)
-  ├─ env guard: forbidden secrets absent, public pair present (§10)        else 500
+Netlify Function ── requireSuperAdmin(req, "standard") | requireSuperAdmin(req, "approve", { deployContext })
+  ├─ env guard: forbidden secrets absent, public pair present (§10)        else 500 misconfigured
+  ├─ request guard (doc 04 §5.2), incl. no x-job-mac header                 else 4xx (403 job_mac_not_accepted)
+  ├─ approve only, before any token work: production context, kill switch   else 403 not_production / commits_disabled
   ├─ token: alg ES256 + kid, signature via JWKS, exp, iss, aud, role (§5)   else 401
-  ├─ profile: GET /rest/v1/profiles?select=role&id=eq.<sub>                 else 403 / 503
+  ├─ profile: GET /rest/v1/profiles?select=role&id=eq.<sub>                 else 403 not_super_admin / 503
   │           apikey: <publishable key>, Authorization: Bearer <same token>  (RLS: own row only)
-  ├─ approve only: recent sign-in, aal2 if MFA is on, then GET /auth/v1/user with the same token   else 401 (503 if Auth is unreachable)
+  ├─ approve only: real session_id, recent sign-in, aal2 if MFA is on, then GET /auth/v1/user with the same token   else 401 (503 if Auth is unreachable)
   └─ route logic (Claude, GitHub, Blobs) as in doc 04
 ```
 
@@ -140,7 +163,7 @@ Route table (doc 04 owns the route details; Otto writes them in T7):
 | `GET /api/jobs/{id}` | `standard`, `super_admin` | |
 | `/api/agent-run` (background) | **job MAC only** (§8) | Never accepts a bearer token as authority; never callable for Approve |
 | `GET /api/proposals/{id}`, `POST …/reject` | `standard`, `super_admin` | |
-| `POST /api/proposals/{id}/approve` | **`approve`**, `super_admin` | Plus production context ([D-003](../decisions.md)), `CONSOLE_COMMITS_ENABLED`, diff-hash binding (Ward), credit budget ([D-004](../decisions.md)) |
+| `POST /api/proposals/{id}/approve` | **`approve`** with `{ deployContext }`, `super_admin` | No `x-job-mac`, production context ([D-003](../decisions.md)) and `CONSOLE_COMMITS_ENABLED` run **first**, before any token work (§2, Ward's D6). After the token and role: diff-hash binding and the ETag claim (Ward, console rules §1), credit budget ([D-004](../decisions.md)) |
 
 ## 6. Token lifetime, logout and re-auth
 
@@ -149,7 +172,7 @@ Route table (doc 04 owns the route details; Otto writes them in T7):
 **Sign out (decided; answers Wren's open question 6 in `docs/design/ux/auth-flows.md`):**
 - **Sign out** calls `signOut({ scope: 'local' })`: this device only. The reference calls `local` "usually what apps want on a 'Sign out' button". **Sign out everywhere** calls `signOut({ scope: 'global' })`. Always pass the scope, because the default is `global`.
 - If **Sign out everywhere** fails (offline or server error), the person stays signed in and sees the error. Don't fall back to `local` there: the reference says "With the default `global` scope, `signOut()` while offline returns an error and keeps the user signed in", and a silent fallback would claim the other devices were signed out when they weren't. (A failed **Sign out** with `local` has nothing to fall back to.)
-- `others` ("Sign out of all other sessions, keep the current one") is used only after a password change (below). Source: <https://supabase.com/docs/reference/javascript/auth-signout>.
+- `others` ("Sign out of all other sessions, keep the current one") is used only after an **in-app** password change (below). The `/auth/confirm` page uses `local` and `global` instead (below and §7). Source: <https://supabase.com/docs/reference/javascript/auth-signout>.
 - After either one, the access token is still cryptographically valid until `exp`. With 15-minute tokens that means: `standard` routes (list agents, chat, enqueue a job, read proposals) still accept a **stolen** copy for at most 15 minutes. **Approve refuses it at once** (`session_not_found`, read from the Auth server's source, §5; live check AUTH-APR-01 still to run). A job that already started finishes (≤ ~10 min, D-004) and can only produce a proposal, which still needs Approve.
 - **After a password change, the other sessions end (decided; Wren's §4.5 question).** Supabase says a session terminates "depending on configuration" when "The user changes their password", so we don't rely on it: after `updateUser({ password })` succeeds (reset or account), `src/auth/` calls `signOut({ scope: 'others' })`. This device keeps its session, so the person isn't asked to sign in again. OWASP: "After successful recovery, invalidate existing sessions" and "Notify the user". So the lead also turns on the **Password changed** and **Sign-in method linked** security notification emails ("Supabase Auth sends a security notification only when that notification is turned on for the project"). Access tokens already issued elsewhere still work until `exp` (≤ 15 min), as with any sign-out. Sources: <https://supabase.com/docs/guides/auth/sessions>, <https://supabase.com/docs/guides/auth/auth-email-templates>, <https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html>.
 - **Minimum password length: 15 (my proposal; Wren's open question 1; a lead decision, §15).** Supabase: "Set a large minimum password length. Anything less than 8 characters is not recommended." OWASP, citing NIST SP 800-63B: "If MFA is not enabled passwords shorter than 15 characters are considered to be weak". Public accounts have no MFA, and the `super_admin` account may not either, so 15. No composition rules; paste and password managers stay allowed (Wren, WCAG 3.3.8). Supabase's leaked-password check "is available on the Pro Plan and above", so not on Free. Sources: <https://supabase.com/docs/guides/auth/password-security>, <https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html>.

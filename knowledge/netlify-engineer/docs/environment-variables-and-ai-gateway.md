@@ -23,7 +23,7 @@ Sources:
 **Rule:** set our own `ANTHROPIC_API_KEY` in the Netlify UI, which disables the gateway for Anthropic. **Do not set `ANTHROPIC_BASE_URL`**, and assert at startup that it's unset, so calls go straight to `api.anthropic.com` and are billed by Anthropic, not in Netlify credits. Alternatively, turn off Netlify AI features for the team. See `examples/02-function-guards`.
 
 ## Beach Day variables
-Supabase Auth (D-007) is **Proposed**, not accepted. Until the lead accepts it, the accepted design still uses `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET`; the rows below are the proposed set.
+Supabase Auth (D-007) is **Accepted (2026-12-14)**. It replaces the console password gate, so `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET` are removed from the design. The rows below are the set to use.
 
 | Name | Secret | Set where | Used by |
 |---|---|---|---|
@@ -34,8 +34,8 @@ Supabase Auth (D-007) is **Proposed**, not accepted. Until the lead accepts it, 
 | `VITE_SUPABASE_URL` | **no, public by design** | Netlify UI | the build (bundled into the browser) **and** Functions (`process.env`): `https://<ref>.supabase.co` exactly |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | **no, public by design** | Netlify UI | the build and Functions: must start `sb_publishable_` |
 | `GITHUB_OWNER`, `GITHUB_REPO`, `AGENT_DAILY_TOKEN_BUDGET`, `CONSOLE_COMMITS_ENABLED` | no | Netlify UI (not `netlify.toml`: Functions can't see those) | Functions. `CONSOLE_COMMITS_ENABLED` is the Approve kill switch: commits only when exactly `"true"` (doc 03 §7 lists `GITHUB_REPO` as `owner/repo` and `GITHUB_BRANCH` instead of `GITHUB_OWNER`; pick one) |
-| ~~`CONSOLE_PASSWORD_HASH`~~, ~~`SESSION_SECRET`~~ | | | **Removed** if D-007 is accepted |
-| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, any value containing `sb_secret_`, any JWT whose payload says `"role":"service_role"` | | | **Must never be set, under any name.** Every Function fails closed (500 `misconfigured`); `examples/02-function-guards` |
+| ~~`CONSOLE_PASSWORD_HASH`~~, ~~`SESSION_SECRET`~~ | | | **Removed** by D-007 (Accepted). Delete them in the Netlify UI only after the new build has passed its smoke test, so a rollback still works |
+| `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_JWT_SECRET`, any name matching `/(^\|_)SERVICE_(ROLE\|KEY)\|^(VITE_\|NEXT_PUBLIC_)?SUPABASE_.*(SECRET\|JWT\|SERVICE)/i` (**even when empty**), any value containing `sb_secret_`, any JWT whose payload says `"role":"service_role"` | | | **Must never be set, under any name.** Every Function fails closed (500 `misconfigured`); canonical rule from `docs/security/reviews/2026-12-11-supabase-auth-design.md` F-03; `examples/02-function-guards` |
 
 ## Supabase rules on the Free plan
 Sources: Supabase API keys <https://supabase.com/docs/guides/api/api-keys> (the publishable key is "Safe to expose online" and only reaches what RLS allows; secret keys and the legacy `service_role` JWT bypass RLS; legacy keys are deprecated "in early 2027"). Vite env <https://vite.dev/guide/env-and-mode>: "Variables prefixed with `VITE_` will be exposed in client-side source code after Vite bundling."

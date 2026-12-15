@@ -1,8 +1,8 @@
 -- =============================================================================================================
 -- public.profiles: the Beach Day role table, its sign-up trigger, grants and Row Level Security.
 --
--- STATUS: implements the PROPOSED design in D-007 ("Supabase Auth replaces the console password gate",
--- docs/decisions.md), which the project lead has NOT accepted yet. Written at the lead's direct request.
+-- STATUS: implements the ACCEPTED design in D-007 ("Supabase Auth replaces the console password gate",
+-- docs/decisions.md), accepted by the project lead on 2026-12-14.
 -- Design: docs/architecture/auth.md §4 and §14, docs/plan/supabase-auth-plan.md §3 item 4,
 -- threats TH-05/TH-06 in docs/security/threat-model.md, tests AUTH-RLS-01..16 in docs/05-testing-and-accessibility.md §1.4.
 -- Tested shape: knowledge/supabase-auth-engineer/examples/01-profiles-rls-pglite (PGlite simulation).

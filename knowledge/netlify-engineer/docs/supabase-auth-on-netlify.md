@@ -1,6 +1,6 @@
 # Supabase Auth on Netlify Free: build checklist, smoke test, credits
 
-Status: **D-007 is Proposed, not accepted.** Nothing here is built (design phase). Everything below is for the build phase after the lead accepts it. Facts come from the notes next to this one and from `docs/architecture/auth.md`; each links its source.
+Status: **D-007 is Accepted (2026-12-14).** Nothing here is built yet (design phase). Everything below is for the build phase, which still waits for the security expert's gates (console commits stay off until the release gate passes). Facts come from the notes next to this one and from `docs/architecture/auth.md`; each links its source.
 
 Sources: Netlify rate limiting <https://docs.netlify.com/manage/security/secure-access-to-sites/rate-limiting/> · How credits work <https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/how-credits-work/> · Environment variables in Functions <https://docs.netlify.com/build/functions/environment-variables/> · Deploys <https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/> · Supabase API keys <https://supabase.com/docs/guides/api/api-keys> · JWKS and JWTs <https://supabase.com/docs/guides/auth/jwts>
 
@@ -23,7 +23,7 @@ No script holds the lead's password, Google account or a token. Automated, anony
 Manual, by the lead, only if the change touched auth or the console: sign in, the Agents page loads, sign out.
 
 ## Rollback
-"Publish deploy" on the previous deploy is instant and free. If D-007 ships and sign-in breaks, rolling back brings back the old gate **only while its variables still exist**, so keep `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET` until the new build has passed the smoke test, then delete them. Remember auto publishing: the next Git-triggered production deploy overwrites a rolled-back version.
+"Publish deploy" on the previous deploy is instant and free. If the D-007 build ships and sign-in breaks, rolling back brings back the old gate **only while its variables still exist**, so keep `CONSOLE_PASSWORD_HASH` and `SESSION_SECRET` until the new build has passed the smoke test, then delete them. Remember auto publishing: the next Git-triggered production deploy overwrites a rolled-back version.
 
 ## Credits (D-004)
 - Design phase: docs, agents, knowledge and `supabase/**` commits don't build (`ignore`), and `[skip netlify]` covers the gap while `netlify.toml` doesn't exist yet. **0 credits.**

@@ -1,6 +1,10 @@
 // Stand-in for /auth/confirm (docs/architecture/auth.md section 7): EVERY email link lands here, as
 // /auth/confirm?token_hash=...&type=email|recovery. The page only verifies after a button tap (mail scanners open links, and a
 // link that verifies on load is used up), with verifyOtp({ token_hash, type }). That needs no PKCE verifier, so it works in any browser.
+// Session rule (security review 2026-12-14, D7): the link may open in a browser that is not the person's, so
+//   type=email    -> signOut({ scope: "local" }) right after verifyOtp succeeds (the page says "sign in");
+//   type=recovery -> keep the session only for the new-password form, then signOut({ scope: "global" }) after updateUser succeeds.
+// The in-app typed-code path (app.js) is unchanged: it ends other sessions ("others") and this device stays signed in.
 import { sb, t, el, classify, passwordRow, invalid, MIN_PASSWORD } from "/shared.js";
 
 const root = document.getElementById("root");
@@ -49,8 +53,8 @@ function newPassword() {
       if (error.code === "same_password") return invalid("password", "auth.error.passwordSame").focus();
       return classify(error) === "unavailable" ? unavailable() : void (alert.textContent = t(classify(error)));
     }
-    await sb.auth.signOut({ scope: "others" }); // every other session ends; this one stays (auth.md section 6)
-    screen(el("h1", { text: t("auth.recovery.done") }), forecast());
+    await sb.auth.signOut({ scope: "global" }); // a link can open on any device: end every session, this one too
+    screen(el("h1", { text: t("auth.recovery.doneLink") }), link("auth.action.signIn", "/?auth=signin"), forecast());
   });
   screen(el("h1", { text: t("auth.recovery.title") }), form);
 }
@@ -64,9 +68,10 @@ if (!tokenHash || (type !== "email" && type !== "recovery")) {
     if (go.getAttribute("aria-disabled") === "true") return;
     go.setAttribute("aria-disabled", "true"); status.textContent = t("auth.status.sending");
     const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
-    if (!error) return type === "email" ? confirmed() : newPassword();
-    if (error.code === "otp_expired") return expired();
-    return classify(error) === "unavailable" ? unavailable() : expired();
+    if (error) return error.code === "otp_expired" ? expired() : classify(error) === "unavailable" ? unavailable() : expired();
+    if (type === "recovery") return newPassword();       // the session stays only for the form
+    await sb.auth.signOut({ scope: "local" });           // type=email: nothing stays signed in on a browser that may not be the person's
+    confirmed();
   });
   screen(el("h1", { text: t(type === "email" ? "auth.confirm.title" : "auth.forgot.title") }), el("p", { text: t("auth.confirm.body") }), go, status);
 }

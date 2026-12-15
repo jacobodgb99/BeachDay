@@ -76,12 +76,15 @@ test("unexpected errors return a generic 500 with the request id, no stack", asy
   } finally { console.error = orig; }
 });
 
-// ---- D-007 (Proposed): a Supabase secret key must never exist ----
+// ---- D-007 (Accepted 2026-12-14): a Supabase secret key must never exist ----
 
 test("every Function fails closed when a forbidden Supabase variable NAME is set, even without auth options", async () => {
   const names = [
     "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_JWT_SECRET",
     "SUPABASE_SERVICE_ROLE_KEY_OLD", "VITE_SUPABASE_SERVICE_ROLE_KEY", "NEXT_PUBLIC_SUPABASE_SECRET",
+    // F-03: the names the old regex missed
+    "SUPABASE_SERVICE_KEY", "VITE_SUPABASE_SERVICE_KEY", "NEXT_PUBLIC_SUPABASE_SERVICE_KEY",
+    "supabase_service_key", "MY_SERVICE_KEY", "SERVICE_ROLE", "SUPABASE_SERVICE",
   ];
   for (const name of names) {
     const r = await run({ ...GOOD, [name]: "EXAMPLEvalue-that-must-never-be-echoed" });
@@ -95,8 +98,26 @@ test("every Function fails closed when a forbidden Supabase variable NAME is set
 });
 
 test("a variable that is set but empty still counts as set", async () => {
-  const r = await run({ ...GOOD, SUPABASE_SERVICE_ROLE_KEY: "" });
-  assert.equal(r.status, 500);
+  for (const name of ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY", "SUPABASE_SECRET_KEY", "SUPABASE_JWT_SECRET"]) {
+    const r = await run({ ...GOOD, [name]: "" });
+    assert.equal(r.status, 500, name);
+    assert.deepEqual(JSON.parse(r.text), { error: "misconfigured" }, name);
+    assert.equal(r.ran, false, name);
+  }
+});
+
+test("canonical name rule (F-03): SUPABASE_SERVICE_KEY is found, by name only", () => {
+  assert.deepEqual(findForbiddenSupabaseSecrets({ ...GOOD, SUPABASE_SERVICE_KEY: "EXAMPLEvalue" }), ["SUPABASE_SERVICE_KEY"]);
+  assert.deepEqual(findForbiddenSupabaseSecrets({ SUPABASE_SERVICE_KEY: "", SUPABASE_JWT_SECRET: "" }), ["SUPABASE_JWT_SECRET", "SUPABASE_SERVICE_KEY"]);
+});
+
+test("canonical name rule has no false positives on names we really use", () => {
+  const env: Env = {
+    ...GOOD, ANTHROPIC_API_KEY: "x", GITHUB_TOKEN: "x", GITHUB_READ_TOKEN: "x", JOB_HMAC_KEY: "x", GITHUB_OWNER: "x",
+    GITHUB_REPO: "x", AGENT_DAILY_TOKEN_BUDGET: "1", CONSOLE_COMMITS_ENABLED: "true", NODE_VERSION: "22",
+    SERVICES: "x", SUPABASE_URL_NOTE: "x",
+  };
+  assert.deepEqual(findForbiddenSupabaseSecrets(env), []);
 });
 
 test("fails closed on a secret VALUE under any name: sb_secret_ prefix, embedded, or a legacy service_role JWT", async () => {

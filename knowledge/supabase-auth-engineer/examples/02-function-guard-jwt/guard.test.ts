@@ -4,7 +4,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet, jwtVerify, type JWK, type CryptoKey } from 'jose';
 import { createClient } from '@supabase/supabase-js';
-import { requireSuperAdmin, forbiddenSupabaseEnv, publishableKeyProblem, remoteJwks, toResponse, type GuardConfig, type GuardResult } from './guard.ts';
+import { requireSuperAdmin, forbiddenSupabaseEnv, publicPairProblem, supabaseProjectOrigin, remoteJwks, toResponse, ALLOWED_ALGS, type GuardCode, type GuardConfig, type GuardResult } from './guard.ts';
 
 const URL_ = 'https://abcdefghijklmnop.supabase.co';
 const ISS = `${URL_}/auth/v1`;
@@ -12,6 +12,9 @@ const PUBLISHABLE = 'sb_publishable_EXAMPLEEXAMPLEEXAMPLE';
 const LEAD = '11111111-1111-4111-8111-111111111111';
 const USER = '22222222-2222-4222-8222-222222222222';
 const NOBODY = '33333333-3333-4333-8333-333333333333';
+const SESSION = '44444444-4444-4444-8444-444444444444';
+const NIL = '00000000-0000-0000-0000-000000000000';
+const CODES: GuardCode[] = ['no_token', 'invalid_token', 'not_super_admin', 'auth_unavailable', 'misconfigured'];
 const PROFILES: Record<string, string> = { [LEAD]: 'super_admin', [USER]: 'user' };
 
 let good: { key: CryptoKey; jwk: JWK };
@@ -30,7 +33,7 @@ before(async () => {
 
 interface Mint { sub?: string; iss?: string; aud?: string; exp?: number | string; key?: CryptoKey; kid?: string; extra?: Record<string, unknown>; }
 const mint = (o: Mint = {}) =>
-  new SignJWT({ role: 'authenticated', aal: 'aal1', session_id: 'a-session', ...o.extra })
+  new SignJWT({ role: 'authenticated', aal: 'aal1', session_id: SESSION, ...o.extra })
     .setProtectedHeader({ alg: 'ES256', kid: o.kid ?? 'signing-key-1', typ: 'JWT' })
     .setIssuer(o.iss ?? ISS).setAudience(o.aud ?? 'authenticated').setSubject(o.sub ?? LEAD)
     .setIssuedAt().setExpirationTime(o.exp ?? '1h').sign(o.key ?? good.key);
@@ -69,18 +72,24 @@ const call = (authorization: string | null, over: Partial<GuardConfig> = {}) => 
   const req = new Request('https://beach.example/api/agents', { headers: authorization === null ? {} : { authorization } });
   return requireSuperAdmin(req, cfg({ fetch: m.fn, ...over })).then((r) => ({ r, calls: m.calls }));
 };
-const expectDeny = (r: GuardResult, status: number, code?: string) => {
+/** Every denial carries a contract code; `detail` (log only) can be matched to prove WHY it was denied. */
+const expectDeny = (r: GuardResult, status: number, code: GuardCode, detail?: RegExp) => {
   assert.equal(r.ok, false);
-  if (!r.ok) { assert.equal(r.status, status); if (code) assert.equal(r.code, code); }
+  if (!r.ok) {
+    assert.equal(r.status, status);
+    assert.equal(r.code, code);
+    assert.ok(CODES.includes(r.code));
+    if (detail) assert.match(r.detail ?? '', detail);
+  }
 };
 
 // ---------- 401: the token itself is not acceptable ----------
-test('no Authorization header -> 401', async () => expectDeny((await call(null)).r, 401));
-test('wrong scheme (Basic) -> 401', async () => expectDeny((await call('Basic dXNlcjpwYXNz')).r, 401));
+test('no Authorization header -> 401 no_token', async () => expectDeny((await call(null)).r, 401, 'no_token'));
+test('wrong scheme (Basic) -> 401 invalid_token', async () => expectDeny((await call('Basic dXNlcjpwYXNz')).r, 401, 'invalid_token'));
 test('malformed token (not three base64url parts) -> 401', async () => {
-  for (const bad of ['Bearer abc', 'Bearer a.b', 'Bearer a.b.c.d', 'Bearer ', 'Bearer a b c']) expectDeny((await call(bad)).r, 401);
+  for (const bad of ['Bearer abc', 'Bearer a.b', 'Bearer a.b.c.d', 'Bearer ', 'Bearer a b c']) expectDeny((await call(bad)).r, 401, 'invalid_token');
 });
-test('three parts that are not JWT JSON -> 401', async () => expectDeny((await call('Bearer aaaa.bbbb.cccc')).r, 401));
+test('three parts that are not JWT JSON -> 401', async () => expectDeny((await call('Bearer aaaa.bbbb.cccc')).r, 401, 'invalid_token'));
 test('expired token -> 401', async () => {
   const t = await mint({ exp: Math.floor(Date.now() / 1000) - 120 });
   expectDeny((await call(`Bearer ${t}`)).r, 401, 'invalid_token');
@@ -95,12 +104,24 @@ test('wrong audience -> 401', async () => {
 });
 test('role claim other than authenticated -> 401 (anon / service_role style tokens)', async () => {
   for (const role of ['anon', 'service_role', 'supabase_admin'])
-    expectDeny((await call(`Bearer ${await mint({ extra: { role } })}`)).r, 401, 'wrong_token_kind');
+    expectDeny((await call(`Bearer ${await mint({ extra: { role } })}`)).r, 401, 'invalid_token', /role/);
 });
 test('anonymous sign-in user -> 401 (is_anonymous: true)', async () =>
-  expectDeny((await call(`Bearer ${await mint({ extra: { is_anonymous: true } })}`)).r, 401, 'wrong_token_kind'));
+  expectDeny((await call(`Bearer ${await mint({ extra: { is_anonymous: true } })}`)).r, 401, 'invalid_token', /anonymous/));
 test('subject that is not a UUID -> 401', async () =>
-  expectDeny((await call(`Bearer ${await mint({ sub: "1' or '1'='1" })}`)).r, 401, 'bad_subject'));
+  expectDeny((await call(`Bearer ${await mint({ sub: "1' or '1'='1" })}`)).r, 401, 'invalid_token', /sub/));
+test('session_id missing, malformed or the nil UUID -> 401 with no network call (F-02)', async () => {
+  for (const session_id of [undefined, 'a-session', NIL, NIL.toUpperCase(), 12345, '', `${SESSION} `, `${SESSION}0`, ['x'], null]) {
+    const { r, calls } = await call(`Bearer ${await mint({ extra: { session_id } })}`);
+    expectDeny(r, 401, 'invalid_token', /session_id/);
+    assert.equal(calls.length, 0);
+  }
+});
+test('a real session_id is accepted and returned to the caller', async () => {
+  const { r } = await call(`Bearer ${await mint({ extra: { session_id: SESSION.toUpperCase() } })}`);
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.sessionId, SESSION.toUpperCase());
+});
 test('signed by a different key with the same kid -> 401', async () =>
   expectDeny((await call(`Bearer ${await mint({ key: attacker.key })}`)).r, 401, 'invalid_token'));
 test('unknown kid -> 401', async () =>
@@ -114,7 +135,16 @@ test('payload swapped after signing -> 401', async () => {
 test('alg none (unsigned) -> 401 with no network call', async () => {
   const t = `${b64({ alg: 'none', typ: 'JWT', kid: 'signing-key-1' })}.${b64({ iss: ISS, aud: 'authenticated', role: 'authenticated', sub: LEAD, exp: 4102444800 })}.x`;
   const { r, calls } = await call(`Bearer ${t}`);
-  expectDeny(r, 401, 'bad_header');
+  expectDeny(r, 401, 'invalid_token', /alg/);
+  assert.equal(calls.length, 0);
+});
+test('RS256 is not accepted either: ES256 only (F-04), rejected from the header with no network call', async () => {
+  assert.deepEqual(ALLOWED_ALGS, ['ES256']);
+  const rsa = await generateKeyPair('RS256', { extractable: true });
+  const t = await new SignJWT({ role: 'authenticated', session_id: SESSION }).setProtectedHeader({ alg: 'RS256', kid: 'signing-key-1' })
+    .setIssuer(ISS).setAudience('authenticated').setSubject(LEAD).setExpirationTime('1h').sign(rsa.privateKey);
+  const { r, calls } = await call(`Bearer ${t}`);
+  expectDeny(r, 401, 'invalid_token', /alg/);
   assert.equal(calls.length, 0);
 });
 test('HS256 confusion (public key used as HMAC secret) -> 401 with no network call', async () => {
@@ -122,23 +152,23 @@ test('HS256 confusion (public key used as HMAC secret) -> 401 with no network ca
   const t = await new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256', kid: 'signing-key-1' })
     .setIssuer(ISS).setAudience('authenticated').setSubject(LEAD).setExpirationTime('1h').sign(secret);
   const { r, calls } = await call(`Bearer ${t}`);
-  expectDeny(r, 401, 'bad_header');
+  expectDeny(r, 401, 'invalid_token', /alg/);
   assert.equal(calls.length, 0);
 });
 test('HS256 with no kid -> 401', async () => {
   const t = await new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer(ISS).setAudience('authenticated').setSubject(LEAD).setExpirationTime('1h').sign(new TextEncoder().encode('x'.repeat(40)));
-  expectDeny((await call(`Bearer ${t}`)).r, 401, 'bad_header');
+  expectDeny((await call(`Bearer ${t}`)).r, 401, 'invalid_token', /alg/);
 });
 
 // ---------- 403 / 200: the token is fine, the role decides ----------
 test('valid token, role user -> 403', async () =>
   expectDeny((await call(`Bearer ${await mint({ sub: USER })}`)).r, 403, 'not_super_admin'));
-test('valid token, no profile row -> 403', async () =>
-  expectDeny((await call(`Bearer ${await mint({ sub: NOBODY })}`)).r, 403, 'no_profile'));
+test('valid token, no profile row -> 403 not_super_admin (same code as a plain user, D1)', async () =>
+  expectDeny((await call(`Bearer ${await mint({ sub: NOBODY })}`)).r, 403, 'not_super_admin'));
 test('valid token, role super_admin -> 200 with the user id', async () => {
   const { r } = await call(`Bearer ${await mint({ sub: LEAD })}`);
-  assert.deepEqual(r, { ok: true, userId: LEAD, role: 'super_admin' });
+  assert.deepEqual(r, { ok: true, userId: LEAD, role: 'super_admin', sessionId: SESSION });
 });
 test('a forged role in user_metadata, app_metadata or a custom claim does not make a user an admin -> 403', async () => {
   const extra = { user_metadata: { role: 'super_admin' }, app_metadata: { role: 'super_admin' }, user_role: 'super_admin', roles: ['super_admin'] };
@@ -166,70 +196,111 @@ test('the same query through supabase-js (accessToken option) sends the same two
 // ---------- fail closed ----------
 test('Supabase unreachable (paused project, network error) -> 503, never 200', async () => {
   const boom = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
-  expectDeny((await call(`Bearer ${await mint()}`, { fetch: boom })).r, 503, 'auth_backend_unreachable');
+  expectDeny((await call(`Bearer ${await mint()}`, { fetch: boom })).r, 503, 'auth_unavailable');
 });
 test('Supabase answers 5xx or garbage -> 503', async () => {
   const t = await mint();
-  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('x', { status: 503 })) as typeof fetch })).r, 503);
-  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('<html>', { status: 200 })) as typeof fetch })).r, 503, 'auth_backend_bad_response');
+  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('x', { status: 503 })) as typeof fetch })).r, 503, 'auth_unavailable');
+  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('<html>', { status: 200 })) as typeof fetch })).r, 503, 'auth_unavailable');
 });
 test('Data API rejects the token (key revoked after our local check) -> 401', async () => {
   const t = await mint();
-  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('{}', { status: 401 })) as typeof fetch })).r, 401, 'rejected_by_data_api');
+  expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response('{}', { status: 401 })) as typeof fetch })).r, 401, 'invalid_token');
 });
 test('an unexpected response shape (two rows, or a non-array) -> 403', async () => {
   const t = await mint();
   for (const body of ['[{"role":"super_admin"},{"role":"user"}]', '{"role":"super_admin"}', '[{"role":["super_admin"]}]'])
-    expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response(body, { status: 200 })) as typeof fetch })).r, 403);
+    expectDeny((await call(`Bearer ${t}`, { fetch: (async () => new Response(body, { status: 200 })) as typeof fetch })).r, 403, 'not_super_admin');
 });
 
-// ---------- the secret key must not exist ----------
-test('SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY set -> 500 even for a valid super_admin token', async () => {
+// ---------- the secret key must not exist (canonical env rule, F-03) ----------
+test('SUPABASE_SECRET_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_SERVICE_KEY -> 500 misconfigured even for a valid super_admin token', async () => {
   const t = await mint({ sub: LEAD });
   for (const name of ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY'])
-    expectDeny((await call(`Bearer ${t}`, { env: { [name]: 'anything' } })).r, 500, 'forbidden_supabase_key_configured');
+    expectDeny((await call(`Bearer ${t}`, { env: { [name]: 'anything' } })).r, 500, 'misconfigured', new RegExp(name));
 });
-test('an sb_secret_ value under any name -> 500', async () =>
-  expectDeny((await call(`Bearer ${await mint()}`, { env: { MY_HELPER_KEY: 'sb_secret_EXAMPLEEXAMPLE' } })).r, 500));
+test('a forbidden NAME fails even when the value is empty (F-03)', async () => {
+  const t = await mint({ sub: LEAD });
+  for (const name of ['SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_JWT_SECRET', 'VITE_SUPABASE_SERVICE_KEY', 'NEXT_PUBLIC_SUPABASE_SECRET', 'MY_SERVICE_ROLE', 'supabase_service_role_key'])
+    for (const value of ['', undefined])
+      expectDeny((await call(`Bearer ${t}`, { env: { [name]: value } as Record<string, string | undefined> })).r, 500, 'misconfigured');
+});
+test('a value that CONTAINS sb_secret_ fails under any name, not only one that starts with it', async () => {
+  const t = await mint();
+  for (const value of ['sb_secret_EXAMPLEEXAMPLE', 'key=sb_secret_EXAMPLEEXAMPLE', ' sb_secret_EXAMPLE', 'Bearer sb_secret_EXAMPLE'])
+    expectDeny((await call(`Bearer ${t}`, { env: { MY_HELPER_KEY: value } })).r, 500, 'misconfigured', /MY_HELPER_KEY/);
+});
 test('a legacy service_role JWT under any name -> 500', async () => {
   const legacy = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'supabase', ref: 'abcdefghijklmnop', role: 'service_role' })}.sig`;
-  expectDeny((await call(`Bearer ${await mint()}`, { env: { SOMETHING: legacy } })).r, 500);
+  expectDeny((await call(`Bearer ${await mint()}`, { env: { SOMETHING: legacy } })).r, 500, 'misconfigured', /SOMETHING/);
 });
 test('SUPABASE_JWT_SECRET (the legacy shared HS256 secret) -> 500 even for a valid super_admin token (AUTH-ENV-01)', async () => {
   const t = await mint({ sub: LEAD });
-  expectDeny((await call(`Bearer ${t}`, { env: { SUPABASE_JWT_SECRET: 'x' } })).r, 500, 'forbidden_supabase_key_configured');
+  expectDeny((await call(`Bearer ${t}`, { env: { SUPABASE_JWT_SECRET: 'x' } })).r, 500, 'misconfigured');
   assert.deepEqual(forbiddenSupabaseEnv({ SUPABASE_JWT_SECRET: 'super-secret-value' }), ['SUPABASE_JWT_SECRET']);
 });
-test('the publishable key must start with sb_publishable_ (AUTH-ENV-04)', async () => {
+test('a bad public pair -> 500 misconfigured (AUTH-ENV-04): key must be sb_publishable_, URL must be https://<ref>.supabase.co', async () => {
   const t = await mint({ sub: LEAD });
   const anonJwt = `${b64({ alg: 'HS256' })}.${b64({ iss: 'supabase', role: 'anon' })}.sig`;
-  for (const bad of ['', 'sb_secret_EXAMPLEEXAMPLE', 'sb_publishable_', anonJwt, 'publishable', ' sb_publishable_EXAMPLE'])
-    expectDeny((await call(`Bearer ${t}`, { publishableKey: bad })).r, 500, 'publishable_key_invalid');
-  // the public env var is checked too, even when the key passed in is fine
-  expectDeny((await call(`Bearer ${t}`, { env: { VITE_SUPABASE_PUBLISHABLE_KEY: anonJwt } })).r, 500, 'publishable_key_invalid');
-  assert.equal(publishableKeyProblem(PUBLISHABLE), null);
-  assert.equal(publishableKeyProblem(undefined), 'missing');
-  assert.ok(!String(publishableKeyProblem('sb_secret_SHOULD_NOT_APPEAR')).includes('SHOULD_NOT_APPEAR'));
+  for (const bad of ['', 'sb_secret_EXAMPLEEXAMPLE', 'sb_publishable_', 'sb_publishable_short', anonJwt, 'publishable', ' sb_publishable_EXAMPLEEXAMPLE'])
+    expectDeny((await call(`Bearer ${t}`, { publishableKey: bad })).r, 500, 'misconfigured');
+  // the public env vars are checked too, even when the values passed in are fine
+  expectDeny((await call(`Bearer ${t}`, { env: { VITE_SUPABASE_PUBLISHABLE_KEY: anonJwt } })).r, 500, 'misconfigured');
+  expectDeny((await call(`Bearer ${t}`, { env: { VITE_SUPABASE_URL: 'http://abcdefghijklmnop.supabase.co' } })).r, 500, 'misconfigured');
+  for (const url of ['http://abcdefghijklmnop.supabase.co', 'https://evil.example', `${URL_}/`, `${URL_}/auth/v1`, 'https://a.b.supabase.co', '', 'not a url'])
+    expectDeny((await call(`Bearer ${t}`, { supabaseUrl: url })).r, 500, 'misconfigured');
+  assert.equal(publicPairProblem(URL_, PUBLISHABLE), null);
+  assert.equal(publicPairProblem(URL_, undefined), 'publishable key missing');
+  assert.ok(!String(publicPairProblem(URL_, 'sb_secret_SHOULD_NOT_APPEAR')).includes('SHOULD_NOT_APPEAR'));
+  assert.equal(supabaseProjectOrigin(URL_), URL_);
 });
 test('the public pair is fine: publishable key and URL in the environment', () => {
   assert.deepEqual(forbiddenSupabaseEnv({ VITE_SUPABASE_URL: URL_, VITE_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE, NODE_ENV: 'production' }), []);
   const anonJwt = `${b64({ alg: 'HS256' })}.${b64({ iss: 'supabase', role: 'anon' })}.sig`;
   assert.deepEqual(forbiddenSupabaseEnv({ LEGACY_ANON: anonJwt }), []); // anon is public by design (legacy key)
 });
-test('forbiddenSupabaseEnv reports names, never values', () => {
+test('forbiddenSupabaseEnv reports names, never values; the response never carries even the names', async () => {
   const out = forbiddenSupabaseEnv({ SUPABASE_SECRET_KEY: 'sb_secret_SHOULD_NOT_APPEAR' });
   assert.deepEqual(out, ['SUPABASE_SECRET_KEY']);
   assert.ok(!JSON.stringify(out).includes('SHOULD_NOT_APPEAR'));
+  const { r } = await call(`Bearer ${await mint()}`, { env: { SUPABASE_SECRET_KEY: 'sb_secret_SHOULD_NOT_APPEAR' } });
+  assert.ok(!r.ok && !String(r.detail).includes('SHOULD_NOT_APPEAR'));
+  const body = JSON.stringify(await toResponse(r)!.json());
+  assert.equal(body, '{"error":"misconfigured"}');
 });
 
-// ---------- responses ----------
-test('toResponse: no detail leaks, 401 carries WWW-Authenticate', async () => {
-  const r401 = toResponse({ ok: false, status: 401, code: 'invalid_token' })!;
-  assert.equal(r401.status, 401);
-  assert.deepEqual(await r401.json(), { error: 'unauthorized' });
-  assert.equal(r401.headers.get('www-authenticate'), 'Bearer');
-  assert.equal(r401.headers.get('cache-control'), 'no-store');
-  assert.equal(toResponse({ ok: true, userId: LEAD, role: 'super_admin' }), null);
+// ---------- responses: contract codes only (D1, D2) ----------
+test('toResponse: the body is {"error": <contract code>} and nothing else; detail never leaks; 401 carries WWW-Authenticate', async () => {
+  const cases: [GuardResult, number, GuardCode][] = [
+    [{ ok: false, status: 401, code: 'no_token' }, 401, 'no_token'],
+    [{ ok: false, status: 401, code: 'invalid_token', detail: 'signature, exp, iss or aud' }, 401, 'invalid_token'],
+    [{ ok: false, status: 403, code: 'not_super_admin', detail: 'profile rows: not exactly one' }, 403, 'not_super_admin'],
+    [{ ok: false, status: 503, code: 'auth_unavailable', detail: 'data api status 503' }, 503, 'auth_unavailable'],
+    [{ ok: false, status: 500, code: 'misconfigured', detail: 'forbidden variable(s): SUPABASE_SECRET_KEY' }, 500, 'misconfigured'],
+  ];
+  for (const [r, status, code] of cases) {
+    const res = toResponse(r)!;
+    assert.equal(res.status, status);
+    assert.deepEqual(await res.json(), { error: code });
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('www-authenticate'), status === 401 ? 'Bearer' : null);
+  }
+  assert.equal(toResponse({ ok: true, userId: LEAD, role: 'super_admin', sessionId: SESSION }), null);
+});
+test('across a mixed set of requests, every denial body is one of the five contract codes', async () => {
+  const good = await mint();
+  const attempts: [string | null, Partial<GuardConfig>][] = [
+    [null, {}], ['Bearer abc', {}], [`Bearer ${await mint({ sub: USER })}`, {}], [`Bearer ${await mint({ sub: NOBODY })}`, {}],
+    [`Bearer ${await mint({ iss: 'x' })}`, {}], [`Bearer ${await mint({ extra: { session_id: NIL } })}`, {}],
+    [`Bearer ${good}`, { env: { SUPABASE_SERVICE_ROLE_KEY: '' } }], [`Bearer ${good}`, { publishableKey: 'nope' }],
+    [`Bearer ${good}`, { fetch: (async () => { throw new TypeError('x'); }) as typeof fetch }],
+  ];
+  for (const [authorization, over] of attempts) {
+    const { r } = await call(authorization, over);
+    const res = toResponse(r)!;
+    const { error } = (await res.json()) as { error: string };
+    assert.ok((CODES as string[]).includes(error), error);
+  }
 });
 test('remoteJwks builds a resolver for the project JWKS URL without fetching', () => {
   assert.equal(typeof remoteJwks(URL_), 'function');

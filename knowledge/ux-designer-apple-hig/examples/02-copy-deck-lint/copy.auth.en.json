@@ -1,5 +1,5 @@
 {
-  "_meta": { "locale": "en-US", "owner": "Wren", "case": "sentence", "note": "Auth copy for docs/design/ux/auth-flows.md. Proposed with D-007 (Proposed, not accepted). Keys merge into src/ui/strings.ts in the build phase." },
+  "_meta": { "locale": "en-US", "owner": "Wren", "case": "sentence", "note": "Auth copy for docs/design/ux/auth-flows.md. Written for D-007 (Accepted 2026-12-14). Keys merge into src/ui/strings.ts in the build phase." },
   "auth.account.button": { "text": "Account", "max": 12 },
   "auth.account.title": { "text": "Account", "max": 12 },
   "auth.account.signedInAs": { "text": "Signed in as {email}", "max": 40 },
@@ -44,6 +44,7 @@
   "auth.forgot.intro": { "text": "Enter your email and we'll send a link to set a new password.", "max": 80 },
   "auth.recovery.title": { "text": "Set a new password", "max": 26 },
   "auth.recovery.done": { "text": "Password updated. You're signed in.", "max": 48 },
+  "auth.recovery.doneLink": { "text": "Password changed. Sign in with your new password.", "max": 64 },
 
   "auth.checkEmail.title": { "text": "Check your email", "max": 24 },
   "auth.checkEmail.signUp": { "text": "Check {email} for a code to finish creating your account.", "max": 76 },

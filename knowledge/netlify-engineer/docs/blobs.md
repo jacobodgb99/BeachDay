@@ -22,4 +22,4 @@ Source: <https://docs.netlify.com/build/data-and-storage/netlify-blobs/>
 Store names: no `/` or `:`, at most 64 bytes. Keys: not empty, can't start with `/`. Site-wide stores don't follow the functions region automatically.
 
 ## Beach Day stores
-`conversations` · `jobs` · `proposals` · `counters` (rate limits, token budget, credit estimate) · `audit`. With Supabase Auth (D-007, Proposed) there is no `sessions` store: sessions are Supabase's. Key conversation and counter entries by the verified user id (`sub`), never by a raw client string.
+`conversations` · `jobs` · `proposals` · `counters` (rate limits, token budget, credit estimate) · `audit`. With Supabase Auth (D-007, Accepted 2026-12-14) there is no `sessions` store: sessions are Supabase's. Key conversation and counter entries by the verified user id (`sub`), never by a raw client string.

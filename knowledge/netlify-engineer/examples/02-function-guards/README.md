@@ -1,6 +1,6 @@
 # 02 · Function guards: production-only approve, AI Gateway off, no Supabase secret key, no-store, rate limit
 
-**What good looks like:** every console Function has its routing and rate limit in `config` and runs guards before any work. It fails closed and returns `Cache-Control: no-store`. Unexpected errors return a generic 500 with the request id, and the stack goes to the Function log only. With Supabase Auth (D-007, **Proposed**, not accepted) the guards also refuse to run if a Supabase secret key exists anywhere in the environment.
+**What good looks like:** every console Function has its routing and rate limit in `config` and runs guards before any work. It fails closed and returns `Cache-Control: no-store`. Unexpected errors return a generic 500 with the request id, and the stack goes to the Function log only. With Supabase Auth (D-007, **Accepted 2026-12-14**) the guards also refuse to run if a Supabase secret key exists anywhere in the environment.
 
 Sources:
 - Functions API (`Config`, `context.deploy.context`, `context.requestId`): <https://docs.netlify.com/build/functions/api/>. "`context`: the context of the deploy that the function belongs to."
@@ -10,12 +10,12 @@ Sources:
 
 ## Files
 - `guards.ts`:
-  - `assertNoSupabaseSecrets(env)` runs for **every** Function. It refuses (HTTP 500, body `{"error":"misconfigured"}`) if a variable name matches `SERVICE_ROLE` or `SUPABASE_…SECRET/JWT` (even if the value is empty), if any value contains `sb_secret_`, or if any value is a JWT whose payload says `"role":"service_role"`. The Function log gets the variable **names**, never the values.
+  - `assertNoSupabaseSecrets(env)` runs for **every** Function. It refuses (HTTP 500, body `{"error":"misconfigured"}`) if a variable name matches the canonical rule `/(^|_)SERVICE_(ROLE|KEY)|^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)/i` (security review F-03; it catches `SUPABASE_SERVICE_KEY`) even if the value is empty, if any value contains `sb_secret_`, or if any value is a JWT whose payload says `"role":"service_role"`. The Function log gets the variable **names**, never the values.
   - `assertSupabasePublicPair(env)` runs for auth Functions (`auth: true`). `VITE_SUPABASE_URL` must be exactly `https://<ref>.supabase.co` and `VITE_SUPABASE_PUBLISHABLE_KEY` must start `sb_publishable_`. That catches a pasted legacy JWT or secret key.
   - `supabaseProjectOrigin(raw)` is the shared URL check. Example 04 uses the same function at build time.
   - `assertDirectAnthropic(env)` (refuse when `ANTHROPIC_BASE_URL` is set or our key is missing), `assertProduction(context)` (D-003), `json()` and the `guarded()` wrapper. Order: forbidden secrets, public pair, Anthropic, production, handler. The token and role check (`requireSuperAdmin`, agent-console-engineer) runs inside the handler, after these.
 - `approve.ts`: the shape of `netlify/functions/proposals.mts`. One file serves `GET /api/proposals/:id`, `…/approve` and `…/reject`, so it uses **one** rate-limit rule: `rateLimit: { windowLimit: 20, windowSize: 60, aggregateBy: ["ip","domain"] }`.
-- `guards.test.ts`: 10 tests with a fake `Context` and clearly fake keys.
+- `guards.test.ts`: 12 tests with a fake `Context` and clearly fake keys.
 
 ## Run
 From `knowledge/` (where `node_modules` resolves):

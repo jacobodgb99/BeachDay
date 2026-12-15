@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const here = import.meta.dirname;
-const port = Number(process.env.PORT ?? 4175);
+const port = Number(process.env.PORT ?? 4177);
 const broken = ["1", "paste", "autocomplete"].includes(process.env.BROKEN ?? "");
 const copyDeck = join(here, "..", "..", "..", "ux-designer-apple-hig", "examples", "02-copy-deck-lint", "copy.auth.en.json");
 const routes = {

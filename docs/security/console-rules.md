@@ -1,6 +1,6 @@
 # Agent Console security rules
 
-> **Status:** the rules that depend on Supabase Auth are part of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), which is **Proposed, not accepted**. Rules marked **(any auth)** apply under the accepted password gate too and are in force for the build either way. Owner: security-expert (Ward). Written 2026-12-14. The threat model they come from: [`threat-model.md`](threat-model.md). Route-by-route checks: [doc 04 §5.2](../04-agent-console.md). Design: [`architecture/auth.md`](../architecture/auth.md).
+> **Status:** the rules that depend on Supabase Auth are part of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), which the lead **accepted on 2026-12-14**. Accepting it did not decide the open lead items (L2 MFA, L3 console origin, L4 sign-up, auth.md §15), and commits stay off until the release gate in §11 passes. Rules marked **(any auth)** don't depend on the sign-in design. Owner: security-expert (Ward). Written 2026-12-14, fix round of review T11 applied 2026-12-15. The threat model they come from: [`threat-model.md`](threat-model.md). Route-by-route checks: [doc 04 §5.2](../04-agent-console.md). Design: [`architecture/auth.md`](../architecture/auth.md).
 >
 > Runnable proofs: `knowledge/security-expert/examples/01-approve-gate` (§1), `02-request-guard-csrf-origin` (§2), `03-path-allowlist-and-secret-scan` (§3, §5, §6); Juno's `knowledge/supabase-auth-engineer/examples/01–03` (RLS, the token and role guard, redirects). Facts read from Supabase's Auth server source: `knowledge/security-expert/docs/supabase-auth-server-facts.md`.
 
@@ -8,7 +8,7 @@ These rules win over anything in docs 03–05 that is weaker. If a doc disagrees
 
 ## 1. Approve (`POST /api/proposals/{id}/approve`)
 
-Only the human lead approves, by clicking **Approve** in the console. No tool, job or agent can reach this route. The Function runs the request guard (§2) and the `standard` token and role check, then these checks, in this order (cheap local refusals first):
+Only the human lead approves, by clicking **Approve** in the console. No tool, job or agent can reach this route. The checks run in this order (cheap local refusals first). **Across modules** (review D6): the request guard (§2) refuses `x-job-mac` first; then `requireSuperAdmin(req, "approve", { deployContext })` in `_lib/auth.ts` runs #1–#3 (local: headers, deploy context, env) **before** it calls `verifyAccessToken(token, "approve")`. That call runs local token verification, the `profiles` read, then #4, #5, #6 and #7. So a refusal at #1–#3 makes zero JWKS, Data API, Auth-server and GitHub calls, and a Deploy Preview request without a token gets `403 not_production`, not `401`.
 
 | # | Check | Refusal | Rule source |
 |---|---|---|---|
@@ -20,11 +20,16 @@ Only the human lead approves, by clicking **Approve** in the console. No tool, j
 | 6 | `aal === "aal2"` if the lead turns MFA on (§1.2) | 401 `mfa_required` (new code, Needs → Ellis) | |
 | 7 | **Auth server:** `getUser(jwt)` / `GET /auth/v1/user` with the same token returns 200 and `id === sub` | 4xx gives 401 `invalid_token` (a signed-out session gives `session_not_found`). 429, 5xx or no answer gives 503 `auth_unavailable` | auth.md §5; server facts §2 |
 | 8 | Credit estimate ≥ 30. An unknown estimate counts as too low | 409 `credit_budget_low` | D-004 **(any auth)** |
-| 9 | Proposal status is `pending`, then an ETag-conditional claim to `approving` | 409 `not_pending` | Doc 04 §4 **(any auth)** |
-| 10 | **Diff-hash binding** (§1.3) | 409 `proposal_changed` | **(any auth)** |
-| 11 | Allow-list and content checks run again on the stored files (§3) | 422 `proposal_invalid` | OWASP LLM: "Re-check authorization for every action at execution time" **(any auth)** |
+| 9 | **Strong read** of the proposal; status is `pending`. Keep the read's ETag | 409 `not_pending` | Doc 04 §4 **(any auth)** |
+| 10 | **Diff-hash binding** (§1.3), on the record read at #9 | 409 `proposal_changed` | **(any auth)** |
+| 11 | Allow-list and content checks run again on the record read at #9 (§3) | 422 `proposal_invalid` | OWASP LLM: "Re-check authorization for every action at execution time" **(any auth)** |
+| claim | **ETag-conditional write** of status `approving`, conditioned on the ETag from #9 | 412 from Blobs gives 409 `not_pending` | Review D4 **(any auth)** |
 
-Only then does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The audit entry records the user id, `session_id`, proposal id, diff hash, sign-in time and commit SHA. **Never a token.**
+- **A refusal at #9, #10 or #11 writes nothing to the proposal.** It stays `pending`, and only an audit entry is written. A stale review screen must not kill a valid proposal: the lead reloads and approves again.
+- #10 and #11 are pure computations on the record just read, so nothing needs claiming before them. Conditioning the claim on #9's ETag closes the gap between the checks and the claim: if anything wrote the proposal in between, the claim fails.
+- `failed` is only for errors **after** the claim (GitHub errors, staleness against `main`).
+
+Only after the claim does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The audit entry records the user id, `session_id`, proposal id, diff hash, sign-in time and commit SHA. **Never a token.**
 
 ### 1.1 Re-auth method (decided)
 - **Rule:** the latest `amr[].timestamp` whose method is `password`, `oauth`, `totp`, `mfa/phone`, `mfa/webauthn` or `passkey` must be **≤ 600 s old** and no more than 30 s in the future.
@@ -43,7 +48,7 @@ Only then does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The
 ### 1.2 MFA for `super_admin` (lead decision, plan §5 Q2)
 - **Ward's recommendation:** enrol TOTP and require `aal2` at Approve **before `CONSOLE_COMMITS_ENABLED` is first set to `"true"`**.
 - Without it, whoever controls the lead's email (password reset) or Google account controls `main`.
-- If the lead declines, record it as an accepted risk in the D-007 acceptance.
+- If the lead declines, record it as an accepted risk under L2 (auth.md §15). Accepting D-007 did not decide it.
 - Supabase's own caveat: removing a factor downgrades `aal` only "after the refresh interval has lapsed". That is ≤ 900 s with our expiry.
 
 ### 1.3 Diff-hash binding
@@ -58,6 +63,12 @@ Only then does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The
 
 ## 2. Every `/api/*` route
 Order: env guard (§6) → request guard → `requireSuperAdmin(req, level)` → route logic.
+- **Request guard, in this order** (local, no network call; `examples/02-request-guard-csrf-origin`, doc 04 §5.2 step 2):
+  1. `OPTIONS` or an unserved method: `405 method_not_allowed`, with no `Access-Control-Allow-*` header.
+  2. An `x-job-mac` header on any route except `agent-run`: `403 job_mac_not_accepted` (review D3). A request never carries mixed authority. A MAC header on a browser route is a bug or an attack.
+  3. A credential in the URL: `400 credentials_in_url`.
+  4. CSRF defence in depth on POST (below): `403 cross_site`.
+  5. No single bearer token: `401 no_token` with `WWW-Authenticate: Bearer`. **Exception, Approve only** (D6): the guard hands a missing token on, and `requireSuperAdmin` answers `401 no_token` after #1–#3, so a Deploy Preview gets `403 not_production` first.
 - **Credentials only from `Authorization: Bearer <one JWT>`.** Never from a cookie, a query string or the body.
   - Any `access_token`, `refresh_token`, `token`, `jwt`, `apikey`, `code` or `token_hash` query parameter gives 400.
   - `/api/*` sets no cookies.
@@ -69,13 +80,13 @@ Order: env guard (§6) → request guard → `requireSuperAdmin(req, level)` →
   - Signature against the project JWKS (cache ≤ 10 minutes).
   - `exp`, `iss === https://<ref>.supabase.co/auth/v1`, `aud` includes `authenticated` (string or array), `role === "authenticated"`, `is_anonymous !== true`, a UUID `sub`, and a UUID `session_id` that isn't the nil UUID.
   - `getClaims()` alone is **not** acceptable. It skips `iss`, `aud` and `role`, and falls back to the Auth server for HS256 or a missing `kid`.
-- **Role:** `public.profiles.role` read per request with the caller's own token. Exactly one row with `super_admin`, else 403. Never from a claim, `user_metadata`, `app_metadata` or the browser.
+- **Role:** `public.profiles.role` read per request with the caller's own token. Exactly one row with `super_admin`, else `403 not_super_admin` (review D1). Zero rows and two rows get the same code; there is no separate `no_profile`. Never from a claim, `user_metadata`, `app_metadata` or the browser.
 - **Negative role cache (answer to Otto's question c):** each warm Function instance may cache "this `sub` is **not** `super_admin`" for ≤ 60 s.
   - This saves the Data API read when an ordinary signed-up user hammers a route.
   - It may **never** cache an allow: demotion must take effect on the next request.
   - A promoted account waits at most 60 s.
 - **Fail closed:** JWKS, Data API or Auth unreachable gives 503 `auth_unavailable`. There is no fallback password and no "allow if Supabase is down".
-- **Responses:** `Cache-Control: no-store`, a JSON failure code only, no upstream detail.
+- **Responses:** `Cache-Control: no-store` and a body of exactly `{"error": "<code>"}` (review D2). The code is one from the contract (`AuthFailureCode`, auth.md §2), from doc 04 §5.2 or from the request-guard list above. Never prose, an upstream body or an internal sub-code (`forbidden`, `unauthorized`, `bad_header`, `no_profile`, `publishable_key_invalid` …). Finer reasons go only to the log.
 - The Agents page renders nothing from the console until `GET /api/agents` returns 200.
 
 ## 3. Allow-list of paths agents may change (`_lib/allowlist.ts`, authoritative) **(any auth, plus the D-007 entries)**

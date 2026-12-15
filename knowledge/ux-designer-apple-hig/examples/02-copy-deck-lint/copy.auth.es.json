@@ -44,6 +44,7 @@
   "auth.forgot.intro": { "text": "Escriba su correo y le enviaremos un enlace para crear una contraseña nueva." },
   "auth.recovery.title": { "text": "Crear una contraseña nueva" },
   "auth.recovery.done": { "text": "Contraseña actualizada. Su sesión está iniciada." },
+  "auth.recovery.doneLink": { "text": "Contraseña cambiada. Inicie sesión con su contraseña nueva." },
 
   "auth.checkEmail.title": { "text": "Revise su correo" },
   "auth.checkEmail.signUp": { "text": "Revise {email}: le enviamos un código para terminar de crear su cuenta." },

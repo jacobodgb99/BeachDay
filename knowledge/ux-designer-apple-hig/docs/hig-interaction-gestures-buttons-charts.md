@@ -30,8 +30,8 @@ Sources:
 - Summaries can be better than per-point labels: Maps "provides accessibility labels that summarize the elevation changes over a portion of the route".
 - WCAG 1.4.1: "Color is not used as the only visual means of conveying information".
 
-## Sign-in and account screens (WCAG 3.3.8; Supabase Auth, proposed in D-007)
-This section replaces the old "Console login" note. The console password gate is superseded by the proposed Supabase Auth design (D-007 is **Proposed**, not accepted). The full flows are in `docs/design/ux/auth-flows.md`. Facts checked on 2026-12-11.
+## Sign-in and account screens (WCAG 3.3.8; Supabase Auth, D-007)
+This section replaces the old "Console login" note. The console password gate is superseded by the Supabase Auth design (D-007, **Accepted 2026-12-14**; the lead's open questions stay open: MFA, sign-up on or off, password length). The full flows are in `docs/design/ux/auth-flows.md`. Facts checked on 2026-12-11.
 
 Sources:
 - WCAG 2.2 SC 3.3.8 <https://www.w3.org/WAI/WCAG22/Understanding/accessible-authentication-minimum.html>
@@ -67,7 +67,7 @@ Sources:
 
 ### Sign out and sessions
 - Supabase `signOut`: "the default `scope` is `'global'`", which signs the user out of every device; `local` ends this device only; `others` ends the other sessions. And: "There is no way to revoke a user's access token jwt until it expires." So copy must never promise that access ends the instant someone signs out.
-- Beach Day rule: "Sign out" (this device, `local`) and "Sign out everywhere" (`global`) are two buttons. Decided by Ellis in `docs/architecture/auth.md` §6, which also signs the other sessions out after a password change (`others`).
+- Beach Day rule: "Sign out" (this device, `local`) and "Sign out everywhere" (`global`) are two buttons. Decided by Ellis in `docs/architecture/auth.md` §6, which also signs the other sessions out after a password change by code (`others`). Ward's D7 (2026-12-14): the sign-up link (`type=email`) signs out locally right after `verifyOtp`, so the person signs in; the reset link (`type=recovery`) signs out everywhere (`global`) after the new password is saved, and the page says "Password changed. Sign in with your new password."
 - Refresh tokens "can only be used once"; a reused one terminates the whole session. That is the "session expired" screen's trigger, together with a 401 from `/api/*`.
 
 ### Google button (branding guidelines)

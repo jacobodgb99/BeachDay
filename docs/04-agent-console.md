@@ -2,8 +2,9 @@
 
 > Audience: the agents building `/console/` and `netlify/functions/*`, and the security reviewer. Owner: agent-console-engineer (Otto).
 > Researched 2026-12-10 from the Claude API docs (platform.claude.com: models, Messages API, streaming, tool use, errors, rate limits), Claude Code subagent docs (code.claude.com), the GitHub REST docs (contents, git data, fine-grained PATs, rate limits, rulesets) and the Netlify docs (Functions limits, Background Functions, Blobs, rate limiting, env vars, Secrets Controller, password protection).
-> Updated 2026-12-11 for **Supabase Auth**, which is **Proposed in [D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate) and not accepted yet**. Sign-in, the route guards (§5.2), the rate-limit rules (§5.5) and the build order (§7) describe that proposed design. Until the lead accepts D-007, the password gate in §5.2.1 stays the accepted design. Full auth design: [`architecture/auth.md`](architecture/auth.md). Security rules: [`security/console-rules.md`](security/console-rules.md) (security-expert); threat model: [`security/threat-model.md`](security/threat-model.md).
+> Updated 2026-12-11 for **Supabase Auth**, which the lead **accepted on 2026-12-14 ([D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate))**. Sign-in, the route guards (§5.2), the rate-limit rules (§5.5) and the build order (§7) are the accepted design; the password gate in §5.2.1 is superseded. Accepting D-007 didn't answer the lead's open questions (MFA for `super_admin`, a separate console origin, sign-up on or off), which stay open, and **commits stay off until the security expert's release gate passes** (§7 step 9). Full auth design: [`architecture/auth.md`](architecture/auth.md). Security rules: [`security/console-rules.md`](security/console-rules.md) (security-expert); threat model: [`security/threat-model.md`](security/threat-model.md).
 > Updated 2026-12-14 to match the security expert's console rules: Approve checks and their order (§4), re-auth (§4.1), the guard order and failure codes (§5.2), the allow-list (§5.4) and the rate-limit rules (§5.5). **Where this doc and [`console-rules.md`](security/console-rules.md) differ, the console rules win**; raise the difference with the orchestrator.
+> Updated 2026-12-15 for the security expert's design review ([`security/reviews/2026-12-11-supabase-auth-design.md`](security/reviews/2026-12-11-supabase-auth-design.md) §2–3): the claim after check #11 with a refusal at #10/#11 leaving the proposal `pending` (D4, §4), the Approve contract order (D6, §4 and §5.2), failure codes in bodies (D1, D2, §5.2), `x-job-mac` refused on every browser route (D3, confirmed), the canonical env-guard rule (F-03) and `auth/**` on DENY (D5, §5.4). Where console rules §1–§3 and §6 still show the older wording, the review's decisions apply until the security expert updates them (F-11).
 
 ## 1. What it does
 
@@ -25,11 +26,12 @@ Only a signed-in account whose `public.profiles.role` is `super_admin` can use a
 env guard ─▶ request guard ─▶ requireSuperAdmin(req)  ── in every Function except agent-run (§5.2)
   ├─ env:     no Supabase secret / service_role key, ANTHROPIC_BASE_URL unset    ─▶ 500 misconfigured
   ├─ request: method, no x-job-mac, no token in the URL, Sec-Fetch-Site / Origin ─▶ 405 / 403 / 400 / 403
+  ├─ approve only, before the token: production context, kill switch (local)     ─▶ 403
   ├─ token:   ES256 + kid, JWKS signature, exp, iss, aud, role, not anonymous,
   │           UUID sub, UUID session_id that isn't the nil UUID                  ─▶ 401
   ├─ role:    GET /rest/v1/profiles?select=role&id=eq.<sub> with the caller's token ─▶ 403 unless super_admin (503 if Supabase is down)
-  └─ approve only: production, kill switch, real session_id, sign-in ≤ 600 s (amr),
-                   aal2 if MFA, GET /auth/v1/user, credits (§4)                  ─▶ 403 / 401 / 409
+  └─ approve only: real session_id, sign-in ≤ 600 s (amr), aal2 if MFA,
+                   GET /auth/v1/user, credits, diff hash, re-validation (§4)     ─▶ 401 / 503 / 409 / 422
         │
         ├─▶ GET  /api/agents ─▶ list
         ├─▶ POST /api/chat (stream, ≤ 60 s) ─▶ Claude
@@ -186,7 +188,12 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 
 **Review UI:** a unified diff per file (computed server-side against `baseSha`), the agent's summary, file count, a **"touches sensitive paths: none"** badge and the CI hint "Netlify will redeploy production". Buttons: **Approve & deploy**, **Reject**, **Ask agent to revise** (new job with feedback).
 
-**`POST /api/proposals/{id}/approve`** (served by `proposals.mts`, platform rule 2 of 2, §5.5). Commits go **straight to `main`** ([D-003](decisions.md)). Only the lead approves, by clicking **Approve**; no tool, job or agent can reach this route. The Function runs the env guard, the request guard and the `standard` token and role check (§5.2), then the approve checks below. **The checks and their order are the security expert's** ([`console-rules.md`](security/console-rules.md) §1): cheap local refusals first, then the Auth server, then Blobs. Each refusal answers with its code only and makes **no** GitHub call.
+**`POST /api/proposals/{id}/approve`** (served by `proposals.mts`, platform rule 2 of 2, §5.5). Commits go **straight to `main`** ([D-003](decisions.md)). Only the lead approves, by clicking **Approve**; no tool, job or agent can reach this route. **The checks and their order are the security expert's** ([`console-rules.md`](security/console-rules.md) §1; contract order decided in review D6): cheap local refusals first, then Supabase, then Blobs. Each refusal answers with its code only and makes **no** GitHub call. In code:
+
+1. Env guard, then the request guard (§5.2 steps 1–2.4; step 2.2 already refuses `x-job-mac`).
+2. `requireSuperAdmin(req, "approve", { deployContext: context.deploy.context })` in `_lib/auth.ts` runs **#1–#3 first**. They are local (request, env, deploy context), so a refusal there makes **zero** Data API, Auth-server and GitHub calls (AUTH-APR-05/06). Only then does it read the bearer header (§5.2 step 2.5): a Deploy Preview request with **no token** gets `403 not_production`, not `401`.
+3. It then calls `verifyAccessToken(token, "approve")` in `_lib/supabase-auth.ts`, which runs, in order: the local token verification (§5.2 step 3), the profile read (step 4), #4 `session_id`, #5 re-auth, #6 `aal2` and #7 `getUser`. #4 is also part of the step-3 verification, so a nil `session_id` is refused before the profile read.
+4. Route logic in `proposals.mts`: #8 credits, #9 strong read, #10 diff hash, #11 re-validation, then the **claim** below.
 
 | # | Check | Refusal |
 |---|---|---|
@@ -198,11 +205,13 @@ If jobs regularly exceed one background run, evaluate **Netlify Async Workloads*
 | 6 | `aal === "aal2"`, if the lead turns MFA on for `super_admin` (console rules §1.2) | `401 mfa_required` |
 | 7 | **Auth server:** `getUser(jwt)` (`GET /auth/v1/user`) with the same token returns 200 and `id === sub` | 4xx: `401 invalid_token` (a signed-out session gives `session_not_found`). 429, 5xx or no answer: `503 auth_unavailable` |
 | 8 | **Credit estimate ≥ 30** ([D-004](decisions.md)). **An unknown estimate counts as too low** (missing, `null` or not a number), so it fails closed. Between 30 and ~60 the console asks for a second confirmation first | `409 credit_budget_low` |
-| 9 | Proposal (strong read) is `pending`, then an **ETag-conditional** write to `approving` (no double approve) | `409 not_pending` |
+| 9 | Proposal **strong read** is `pending`. Keep the read's **ETag** for the claim; nothing is written yet | `409 not_pending` |
 | 10 | **Diff-hash binding:** the request carries the `diffHash` the review screen showed; the server **recomputes** it from the stored proposal (never reads a stored hash back) and compares with `timingSafeEqual`. Hash recipe: console rules §1.3 | `409 proposal_changed` |
 | 11 | **Re-validate** the stored files: allow-list, deny-list, path rules, sizes, content scan (§5.4). Never trust the proposal-time check or the browser | `422 proposal_invalid` |
 
-Proposals are immutable: "Ask agent to revise" creates a new proposal id. A refusal at #10 or #11 comes after the claim, so the proposal is set to `failed` rather than left in `approving`.
+**Claim (after #11).** An **ETag-conditional** write (`onlyIfMatch`) of `approving`, using the ETag from the #9 read, so nothing can change between the checks and the claim. A failed claim (`412`: another approve won, or the record changed) gives `409 not_pending`. That makes a double approve commit at most once.
+
+**A refusal at #10 or #11 writes nothing to the proposal.** #10 and #11 are pure computations on the record #9 just read, so they need no claim. The proposal stays `pending`, and an audit entry records the refusal (user `sub`, `session_id`, proposal id, code; never a token). A stale review screen doesn't kill a valid proposal: the lead reloads it and approves again. `failed` is only for errors **after** the claim (GitHub errors); a moved `main` gives `stale` (commit step 1). Proposals are immutable: "Ask agent to revise" creates a new proposal id.
 
 Then the commit:
 
@@ -254,7 +263,7 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 
 ### 5.2 Sign-in and roles
 
-> **Proposed ([D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate)), not accepted.** It supersedes the password gate in §5.2.1 once the lead accepts D-007.
+> **Accepted ([D-007](decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), 2026-12-14).** This is the design; it supersedes the password gate in §5.2.1. The lead's open questions in D-007 (MFA for `super_admin`, a separate console origin, sign-up on or off) are still open, and commits stay off until the security expert's release gate passes (§7 step 9).
 
 **Why not Netlify's own site protection.** We're on the **Netlify Free plan** ([D-004](decisions.md)), so the built-in options don't apply. Netlify's built-in **Password Protection** (shared password / team login) is a Pro/Enterprise feature; on Credit-based Free/Personal/Pro plans the UI replaces it with **Project visibility** (private = Netlify team login). It protects pages, but we **still need our own check in every Function**, because Functions must reject unauthenticated calls themselves. And the beach app is public, so site-wide protection isn't an option anyway. That reasoning hasn't changed; what changes is who signs people in.
 
@@ -262,24 +271,24 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 
 **The console uses the same session.** `/console/` loads the shared `src/auth` client. Before each `/api/*` call it takes the current access token from supabase-js (which refreshes it on its own) and sends it as `Authorization: Bearer <token>`. Reading the session in the browser is fine for **attaching** the token. Only the server decides.
 
-**The guard on every Function.** `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward) exports one function, `requireSuperAdmin(req, level)`, built on `_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward). Contract types: `AuthResult`, `VerifiedCaller`, `GuardLevel` (auth.md §2). The order is the security expert's ([`console-rules.md`](security/console-rules.md) §2): **env guard → request guard → token → role → route logic**. The first failing step answers, and nothing after it runs:
-1. **Env guard:** fail closed with `500 misconfigured` if `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET` or any `*SERVICE_ROLE*` name is set, if any value starts `sb_secret_` or is a JWT whose payload says `service_role`, or if the publishable key doesn't start with `sb_publishable_` (console rules §6). Claude-calling Functions also refuse a set `ANTHROPIC_BASE_URL` ([D-006](decisions.md)).
+**The guard on every Function.** `netlify/functions/_lib/auth.ts` (Otto, reviewed by Ward) exports one function, `requireSuperAdmin(req, level, opts?)`, built on `_lib/supabase-auth.ts` (supabase-auth-engineer, reviewed by Ward). At the `approve` level it takes `{ deployContext }` and runs §4 checks #1–#3 **before** it calls `verifyAccessToken(token, "approve")` (review D6, §4). Contract types: `AuthResult`, `VerifiedCaller`, `GuardLevel` (auth.md §2). The order is the security expert's ([`console-rules.md`](security/console-rules.md) §2): **env guard → request guard → token → role → route logic**. The first failing step answers, and nothing after it runs:
+1. **Env guard:** fail closed with `500 misconfigured` on **every** env-guard failure (review D2), **even when the variable is empty**: a name matching `(^|_)SERVICE_(ROLE|KEY)` or `^(VITE_|NEXT_PUBLIC_)?SUPABASE_.*(SECRET|JWT|SERVICE)` (case-insensitive; covers `SUPABASE_SECRET_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_SERVICE_KEY`, `SUPABASE_JWT_SECRET`), a value that **contains** `sb_secret_` or is a JWT whose payload says `service_role`, or a missing or wrong public pair (the publishable key must start `sb_publishable_`). The canonical rule is console rules §6 (review F-03), with one implementation in `_lib/supabase-auth.ts`. The body never says which check failed; the log records the variable **names** only, never values (AUTH-ENV-07). Claude-calling Functions also refuse a set `ANTHROPIC_BASE_URL` ([D-006](decisions.md)), with the same `500 misconfigured`.
 2. **Request guard** (local only, no network call; `knowledge/security-expert/examples/02-request-guard-csrf-origin`):
-   1. `OPTIONS` or a method the route doesn't serve: `405`, with no `Access-Control-Allow-*` header (no CORS anywhere on `/api/*`).
-   2. An `x-job-mac` header on any route the browser calls (every route except `agent-run`): `403 job_mac_not_accepted`. A job MAC is authority only inside `agent-run` (§3.2).
-   3. A credential in the URL (`access_token`, `refresh_token`, `token`, `jwt`, `apikey`, `code` or `token_hash` query parameter): `400`.
-   4. **CSRF defence in depth** on POST: `Sec-Fetch-Site` must be `same-origin`; if that header is missing, `Origin` must equal the site origin. Otherwise `403`.
-   5. Exactly one `Authorization: Bearer <JWT>` header, else `401 no_token` with `WWW-Authenticate: Bearer`. Credentials come only from this header, never a cookie, the query or the body; `/api/*` sets no cookies.
+   1. `OPTIONS` or a method the route doesn't serve: `405 method_not_allowed`, with no `Access-Control-Allow-*` header (no CORS anywhere on `/api/*`).
+   2. An `x-job-mac` header on any route the browser calls (every route except `agent-run`): `403 job_mac_not_accepted`. A job MAC is authority only inside `agent-run` (§3.2). Confirmed by the security expert (review D3): no route accepts mixed authority, and Approve keeps check #1 as a second line.
+   3. A credential in the URL (`access_token`, `refresh_token`, `token`, `jwt`, `apikey`, `code` or `token_hash` query parameter): `400 credential_in_url`.
+   4. **CSRF defence in depth** on POST: `Sec-Fetch-Site` must be `same-origin`; if that header is missing, `Origin` must equal the site origin. Otherwise `403 cross_site`.
+   5. Exactly one `Authorization: Bearer <JWT>` header, else `401 no_token` with `WWW-Authenticate: Bearer`. Credentials come only from this header, never a cookie, the query or the body; `/api/*` sets no cookies. `requireSuperAdmin` reads this header; on the Approve route it does so only after §4 checks #2–#3, so a Deploy Preview with no token gets `403 not_production` first (review D6).
 3. **Token:** the header must say `alg: "ES256"` with a `kid`, else `401` with no key lookup or network call. Then the signature against the project JWKS (cached ≤ 10 min), `exp`, `iss === "https://<ref>.supabase.co/auth/v1"`, `aud` includes `authenticated` (string or array), `role === "authenticated"`, `is_anonymous !== true`, a UUID `sub`, and a UUID `session_id` that **isn't the nil UUID** (`00000000-0000-0000-0000-000000000000`). Any failure: `401 invalid_token`. `getClaims()` alone is not acceptable (§5.1).
-4. **Role:** read `public.profiles.role` through the Data API **with the caller's own token** and the publishable key (RLS: own row only). Exactly one row with `super_admin`, else `403 not_super_admin`. JWKS, Data API or Auth server unreachable or answering 5xx: `503 auth_unavailable`. A warm instance may cache "this `sub` is **not** `super_admin`" for ≤ 60 s; it never caches an allow, so a demotion takes effect on the next request (console rules §2).
-5. **Approve route only:** the checks in §4, in that order. Checks #1–#4 (job MAC, production, kill switch, real `session_id`) are local and run **before** the re-auth rule, MFA and the Auth-server call, whichever module holds them.
+4. **Role:** read `public.profiles.role` through the Data API **with the caller's own token** and the publishable key (RLS: own row only). Exactly one row with `super_admin`, else `403 not_super_admin`, body `{"error":"not_super_admin"}`. A zero-row or two-row answer gets the same code; there is no separate `no_profile` (review D1). JWKS, Data API or Auth server unreachable or answering 5xx: `503 auth_unavailable`. A warm instance may cache "this `sub` is **not** `super_admin`" for ≤ 60 s; it never caches an allow, so a demotion takes effect on the next request (console rules §2).
+5. **Approve route only:** the checks in §4, in that order. #1–#3 (job MAC, production, kill switch) run in `requireSuperAdmin` before step 2.5 and step 3; #4–#7 run inside `verifyAccessToken(token, "approve")` after the role read; #8–#11 and the claim are route logic (§4, review D6).
 
 **Order confirmed for Tess (doc 05 AUTH-API-19).** Yes: env guard, then Origin, then token. A state-changing request with a wrong or missing `Origin` and **no** token gets `403`, because step 2.4 runs before step 2.5. Checked on 2026-12-14 against the security expert's request-guard example (a scratch test of six cases, all passing). Three precisions for the test:
 - **`Sec-Fetch-Site` wins when present.** A request with `Sec-Fetch-Site: same-origin` is not Origin-checked, so AUTH-API-19 must send **no** `Sec-Fetch-Site` header (Node's `Request` adds none). Add cases with `Sec-Fetch-Site: cross-site` and `same-site`, which get `403` whatever the `Origin`. Pages can't forge it: names starting `Sec-` are forbidden request headers in the [Fetch standard](https://fetch.spec.whatwg.org/#forbidden-request-header).
 - Earlier steps answer first: a misconfigured environment gives `500`, an `x-job-mac` header `403 job_mac_not_accepted`, a token in the URL `400`, each before the Origin check.
 - `GET` routes are not Origin-checked, so a `GET` with a bad `Origin` and no token gets `401`.
 
-**Failure codes** (JSON body `{"error": "<code>"}` only, `Cache-Control: no-store`, no upstream detail): `400` credential in the URL · `401 no_token`, `invalid_token`, `reauth_required`, `mfa_required` · `403` cross-site / Origin, `job_mac_not_accepted`, `not_super_admin`, `not_production`, `commits_disabled` · `405` method · `409 credit_budget_low`, `not_pending`, `proposal_changed` · `422 proposal_invalid` · `500 misconfigured` · `503 auth_unavailable`.
+**Failure codes** (JSON body `{"error": "<code>"}` only, `Cache-Control: no-store`, no upstream detail): `400 credential_in_url` · `401 no_token`, `invalid_token`, `reauth_required`, `mfa_required` · `403 cross_site`, `job_mac_not_accepted`, `not_super_admin`, `not_production`, `commits_disabled` · `405 method_not_allowed` · `409 credit_budget_low`, `not_pending`, `proposal_changed` · `422 proposal_invalid` · `500 misconfigured` · `503 auth_unavailable`. **Bodies carry only these codes and the contract's `AuthFailureCode`s** (auth.md §2), never prose, internal sub-codes or the name of a variable (review D2). Finer reasons go to the log only. The console maps each code to Wren's copy.
 
 **Route table.** One owner for the checks: this table. Tess's 401/403 matrix (doc 05) runs against every row. Every row except `agent-run` refuses an `x-job-mac` header (step 2.2).
 
@@ -292,7 +301,7 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 | `POST /api/agent-run` (background) | `agent-run.mts` | **job MAC only**, never a bearer token | (`super_admin` at enqueue) | MAC valid and `verifiedAt` ≤ 300 s old; ETag claim; read-only GitHub token |
 | `GET /api/proposals/{id}` | `proposals.mts` | `standard` | `super_admin` | Platform rule 2 |
 | `POST /api/proposals/{id}/reject` | `proposals.mts` | `standard` | `super_admin` | Origin; no job MAC; platform rule 2 |
-| `POST /api/proposals/{id}/approve` | `proposals.mts` | **`approve`** | `super_admin` | Origin; then §4 checks #1–#11 in order: no job MAC, production context, `CONSOLE_COMMITS_ENABLED`, real `session_id`, sign-in ≤ 600 s (§4.1), `aal2` if MFA, Auth server, credits (unknown = too low), ETag claim, diff hash, re-validation; platform rule 2 |
+| `POST /api/proposals/{id}/approve` | `proposals.mts` | **`approve`** | `super_admin` | Origin; then §4 checks #1–#11 in order: no job MAC, production context, `CONSOLE_COMMITS_ENABLED` (these three before the token is read), real `session_id`, sign-in ≤ 600 s (§4.1), `aal2` if MFA, Auth server, credits (unknown = too low), strong read `pending` (keep the ETag), diff hash, re-validation; **then** the ETag claim to `approving` with the #9 ETag (412 → `409 not_pending`). A refusal at #10/#11 leaves the proposal `pending`; platform rule 2 |
 
 **Console states** (copy and focus order: Wren, `docs/design/ux/auth-flows.md` §4.7–4.9). The page shell is static and public; what it shows depends only on what the server says:
 
@@ -309,9 +318,9 @@ The full threat model, with test ids, is the security expert's ([`security/threa
 
 **Who becomes `super_admin`.** Only the lead, once, by SQL in the Supabase dashboard (auth.md §14). No Function, agent or console screen can change a role: there is no write policy or grant on `profiles`, and no Supabase secret key exists.
 
-#### 5.2.1 Superseded: the password gate (accepted until D-007 is accepted)
+#### 5.2.1 Superseded: the password gate (superseded by D-007, accepted 2026-12-14)
 
-Kept so the accepted design stays readable while D-007 is Proposed. **Don't build it.**
+Kept for history and for rollback until the Supabase build passes its smoke test. **Don't build it.**
 - `POST /api/session {password}` → compare against `CONSOLE_PASSWORD_HASH` (scrypt via `node:crypto` `scryptSync` + `timingSafeEqual`; salt stored with the hash) → a random session id in Blobs (`sessions/{id}`, 8–12 h) → cookie `bd_session=<id>.<HMAC(SESSION_SECRET)>; HttpOnly; Secure; SameSite=Strict; Path=/api; Max-Age=43200`.
 - Login throttling: a Netlify `rateLimit` rule on `/api/session` (5 / 60 s per IP) plus a Blobs lockout (15 min after 10 failures), because Netlify's enforcement can lag up to 10 s.
 - Logout deletes the Blobs session. Paste and password managers allowed (WCAG 2.2 SC 3.3.8).
