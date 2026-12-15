@@ -2,7 +2,7 @@
 // no real key, no real project, nothing to leak. Used by the Supabase route mock (the seeded browser session carries a token
 // whose signature really verifies against the mock's JWKS) and by Function-level tests.
 // This file imports nothing from Playwright, so Vitest can use it too (tests/unit/e2e-helpers).
-import { createPrivateKey, createPublicKey, createSign, generateKeyPairSync, randomUUID, type KeyObject } from "node:crypto";
+import { createSign, generateKeyPairSync, randomUUID, type KeyObject } from "node:crypto";
 
 const b64url = (v: string | Buffer): string => Buffer.from(v).toString("base64url");
 
@@ -17,7 +17,7 @@ export interface Signer {
 
 export function makeSigner(kid = "e2e-es256-key"): Signer {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  const jwk = { ...createPublicKey(publicKey).export({ format: "jwk" }), kid, alg: "ES256", use: "sig", key_ops: ["verify"] };
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig", key_ops: ["verify"] };
   return {
     kid,
     jwk,
@@ -25,7 +25,7 @@ export function makeSigner(kid = "e2e-es256-key"): Signer {
     sign(claims, header = {}) {
       const h = b64url(JSON.stringify({ alg: "ES256", typ: "JWT", kid, ...header }));
       const p = b64url(JSON.stringify(claims));
-      const signature = createSign("SHA256").update(`${h}.${p}`).sign({ key: createPrivateKey(privateKey), dsaEncoding: "ieee-p1363" });
+      const signature = createSign("SHA256").update(`${h}.${p}`).sign({ key: privateKey, dsaEncoding: "ieee-p1363" });
       return `${h}.${p}.${b64url(signature)}`;
     },
   };

@@ -1,6 +1,6 @@
 # Agent Console security rules
 
-> **Status:** the rules that depend on Supabase Auth are part of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), which the lead **accepted on 2026-12-14**. Accepting it did not decide the open lead items (L2 MFA, L3 console origin, L4 sign-up, auth.md §15), and commits stay off until the release gate in §11 passes. Rules marked **(any auth)** don't depend on the sign-in design. Owner: security-expert (Ward). Written 2026-12-14, fix round of review T11 applied 2026-12-15. The threat model they come from: [`threat-model.md`](threat-model.md). Route-by-route checks: [doc 04 §5.2](../04-agent-console.md). Design: [`architecture/auth.md`](../architecture/auth.md).
+> **Status:** the rules that depend on Supabase Auth are part of [D-007](../decisions.md#d-007-supabase-auth-replaces-the-console-password-gate), which the lead **accepted on 2026-12-14**. Accepting it did not decide the open lead items (L2 MFA, L3 console origin, L4 sign-up, auth.md §15), and commits stay off until the release gate in §11 passes. Rules marked **(any auth)** don't depend on the sign-in design. Owner: security-expert (Ward). Written 2026-12-14, fix round of review T11 applied 2026-12-15, build wave 1 (route codes §2.1, the built allow-list §3) 2026-12-15. The threat model they come from: [`threat-model.md`](threat-model.md). Route-by-route checks: [doc 04 §5.2](../04-agent-console.md). Design: [`architecture/auth.md`](../architecture/auth.md).
 >
 > Runnable proofs: `knowledge/security-expert/examples/01-approve-gate` (§1), `02-request-guard-csrf-origin` (§2), `03-path-allowlist-and-secret-scan` (§3, §5, §6); Juno's `knowledge/supabase-auth-engineer/examples/01–03` (RLS, the token and role guard, redirects). Facts read from Supabase's Auth server source: `knowledge/security-expert/docs/supabase-auth-server-facts.md`.
 
@@ -27,7 +27,7 @@ Only the human lead approves, by clicking **Approve** in the console. No tool, j
 
 - **A refusal at #9, #10 or #11 writes nothing to the proposal.** It stays `pending`, and only an audit entry is written. A stale review screen must not kill a valid proposal: the lead reloads and approves again.
 - #10 and #11 are pure computations on the record just read, so nothing needs claiming before them. Conditioning the claim on #9's ETag closes the gap between the checks and the claim: if anything wrote the proposal in between, the claim fails.
-- `failed` is only for errors **after** the claim (GitHub errors, staleness against `main`).
+- After the claim there are two end states for a refusal: a proposed path changed on `main` since `baseSha` gives status `stale` and `409 proposal_stale`; GitHub refusing or failing gives status `failed` and `502 commit_failed` (§2.1). Neither state is reachable before the claim.
 
 Only after the claim does the commit run (Otto's atomic Git Data API flow, doc 04 §4). The audit entry records the user id, `session_id`, proposal id, diff hash, sign-in time and commit SHA. **Never a token.**
 
@@ -89,6 +89,20 @@ Order: env guard (§6) → request guard → `requireSuperAdmin(req, level)` →
 - **Responses:** `Cache-Control: no-store` and a body of exactly `{"error": "<code>"}` (review D2). The code is one from the contract (`AuthFailureCode`, auth.md §2), from doc 04 §5.2 or from the request-guard list above. Never prose, an upstream body or an internal sub-code (`forbidden`, `unauthorized`, `bad_header`, `no_profile`, `publishable_key_invalid` …). Finer reasons go only to the log.
 - The Agents page renders nothing from the console until `GET /api/agents` returns 200.
 
+### 2.1 Route codes (confirmed 2026-12-15, build wave 1)
+Ellis proposed six route codes in `src/types/console.ts` (`RouteFailureCode`). **Confirmed**, with the conditions below. With the request-guard codes above, `AuthFailureCode`/`GateFailureCode` (auth.md §2) and the Approve codes (§1), they are the complete list of bodies `/api/*` may send (`API_ERROR_STATUS`). Doc 04 §5.2 lists them too (Needs → Otto).
+
+| Code | Status | When | Conditions |
+|---|---|---|---|
+| `invalid_request` | 400 | Body isn't JSON, fails the schema, or is over a size cap | Only after `requireSuperAdmin` (a stranger learns nothing about the schema). Never echo the schema error or the input. |
+| `not_found` | 404 | Unknown agent, job, proposal or conversation, **or one that isn't the caller's** | One code for "doesn't exist" and "not yours", so ids can't be probed. Only after `requireSuperAdmin`. |
+| `rate_limited` | 429 | An app-level Blobs counter (doc 04 §5.5, §8 here) is used up | May send `Retry-After` (seconds). Netlify's own two rules answer 429 without our body; the console treats a 429 without a code as `rate_limited`. |
+| `budget_exhausted` | 429 | `AGENT_DAILY_TOKEN_BUDGET` is used up | Checked before any Claude call. Not used for the credit budget, which is `409 credit_budget_low` at Approve. |
+| `proposal_stale` | 409 | After the claim, a proposed path changed on `main` since `baseSha` | The proposal becomes `stale` (not `failed`); the lead asks the agent to revise. Zero writes to `main`. |
+| `commit_failed` | 502 | After the claim, GitHub refused or failed (including after the one retry from step 1) | The proposal becomes `failed`. The body never carries GitHub's message; the log carries the status code only. **Before** marking `failed` after an ambiguous error (timeout, 5xx on the ref update), re-read `main` and look for a commit whose message has `Proposal: <id>`: if it is there, the proposal is `committed`, not `failed`. |
+
+`RedFlagKind` (`src/types/console.ts`) is **confirmed** as six kinds. `_lib/allowlist.ts` defines the exact patterns behind each (§3). Two more kinds are proposed to Ellis (Needs): `safety_copy` (a change to D-002 text, the NWS link, the lifeguard line or a `nwsSurfZoneUrl`) and `runs_locally` (`tests/**` code that reads the environment, spawns processes or touches the file system or network, which runs on a developer machine or in CI with real credentials).
+
 ## 3. Allow-list of paths agents may change (`_lib/allowlist.ts`, authoritative) **(any auth, plus the D-007 entries)**
 Checked at proposal time **and** at Approve (§1 #11). Deny wins.
 
@@ -103,14 +117,42 @@ DENY  = [
   "src/auth/**", "auth/**", "public/auth/**", "supabase/**",   // sign-in code and pages, migrations, RLS (D-007)
   "src/types/auth.ts",                                  // the guard's contract
   "docs/decisions.md", "docs/security/**", "tests/security/**",   // the rules and the tests that enforce them
+  // added in build wave 1 (2026-12-15), see "Additions" below
+  "**/netlify.toml", "**/_headers", "**/_redirects", "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml",
+  "**/yarn.lock", "**/.npmrc", "**/.nvmrc", "**/vite.config.*", "**/vitest.config.*", "**/vitest.workspace.*",
+  "**/playwright.config.*", "**/postcss.config.*", "**/tsconfig*.json", "scripts/**",
+  "**/.git", "**/.git/**", "**/.gitattributes", "**/.gitmodules", "**/.vscode/**", "**/.idea/**", "**/.husky/**", "**/.devcontainer/**",
+  "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*", "**/.netrc",
+  "public/manifest.webmanifest",
+  "public/console/**", "public/console.*", "public/auth.*", "public/api/**", "public/.well-known/**",
+  "src/types/console.ts", "tests/unit/security/**", "tests/auth/**",
 ]
 ```
+The code is the authority for the exact list: `netlify/functions/_lib/allowlist.ts` (`ALLOW`, `DENY`), tested in `tests/unit/security/allowlist.test.ts`.
+
+**Additions in build wave 1 (2026-12-15), and why:**
+- **Config files at any depth** (`**/package.json`, `**/tsconfig*.json`, `**/vite.config.*`, …): tools read nested configs (a nested `package.json` changes module resolution, a nested `tsconfig.json` changes how the bundler transforms that folder). `scripts/**` runs in the build with every env var visible. Root copies were already denied.
+- **Git and editor metadata** (`.git`, `.gitattributes`, `.gitmodules`, `.vscode/**`, …): they change how git or an editor treats the checkout (editor tasks can run on folder open).
+- **`public/manifest.webmanifest`:** install metadata persists on phones like `src/pwa/**`; `related_applications` with `prefer_related_applications` would send Android users to another app.
+- **`public/console/**`, `public/console.*`, `public/auth.*`, `public/api/**`:** `public/**` is copied to the site root, so these would shadow the built console, the `/auth/` pages or `/api/` paths (pretty URLs can serve `console.html` for `/console`).
+- **`public/.well-known/**`:** `assetlinks.json` or `apple-app-site-association` would let another app claim our links, including `/auth/callback?code=`.
+- **`src/types/console.ts`:** same reason as `src/types/auth.ts`: the Functions compile against it.
+- **`tests/unit/security/**`, `tests/auth/**`:** the allow-list tests and the 401/403 matrix enforce these rules, like `tests/security/**`.
+- **Case:** DENY is matched **case-insensitively**, so `Src/Auth/x.ts` or `.GIT/config` can't slip through on a case-insensitive checkout. ALLOW stays case-sensitive.
+
 - **Paths:** reject absolute paths, `..` and `.` segments, backslashes, NUL, drive letters, non-normalised paths and paths over 200 characters. At most 10 files and 200 KB per file. No binary. The action is `create`, `update` or `delete` only.
+  - Built version: a path may contain only ASCII letters, digits, `.`, `_`, `-` and `/`. That rejects `%`-encoding (`%2e%2e`), spaces, Unicode look-alikes and invisible characters, `:` (drive letters, NTFS streams) and `~` (8.3 names). No segment may end in `.` or be a Windows device name (`con`, `nul`, …), because Windows checkouts alias those to other files.
+  - No path twice in one proposal (ignoring case), and no path that is a directory of another.
+  - A file object has only `path`, `action`, `content` and (stored proposals) `oldContent`. Anything else, such as a `mode` or `sha`, is rejected. The commit uses mode `100644` only (no symlinks, submodules or executables): Otto, reviewed in wave 3.
 - **Content rejected:**
   - `sk-ant-`, `github_pat_`, `gh[pousr]_`, private keys, `sb_secret_` and any JWT whose payload says `"role":"service_role"`.
   - `process.env` in `src/**`.
   - The Supabase session storage key (`sb-<ref>-auth-token`, `…-code-verifier`) anywhere outside `src/auth/**`.
+- **Content rejected, added in the build:** NUL and other control characters (except tab, LF, CR, FF), lone surrogates, and **Trojan Source** bidi controls and invisible characters (U+202A–202E, U+2066–2069, U+200B, U+2060, U+FEFF after the start, Hangul fillers): they make the diff the lead reviews differ from the code that runs (CVE-2021-42574, <https://trojansource.codes/>). `process.env` and `Netlify.env` are rejected in all browser code (`src/**`, `public/**`, `index.html`). In code files (not `.md`/`.txt`), any `auth-token` or `code-verifier` fragment is rejected, so the session key can't be assembled from pieces.
 - **Red flags (shown, not blocking):** storage or cookie access, the word "supabase", navigation or `sendBeacon`, `eval`/`new Function`, new `<script>`/`<iframe>`/workers, and absolute URLs to hosts other than Open-Meteo and NWS.
+  - Built version (`RedFlagKind`): `storage` also covers the Cache API and `navigator.storage`; `supabase` also covers `getSession()`, token fields and imports from an `/auth/` module; `navigation` also covers `postMessage`, meta refresh and forms; `dynamic_code` also covers HTML sinks (`innerHTML`, `insertAdjacentHTML`, `document.write`), non-literal `import()`, `javascript:` and obfuscation helpers (`atob`, `fromCharCode`, computed `window[...]`); `new_script` also covers frames, objects, `serviceWorker.register` and `modulepreload`; `external_host` reads hosts after any number of slashes or backslashes, after userinfo (`@`) and in protocol-relative URLs. Known hosts: the Open-Meteo APIs, `weather.gov` and its subdomains, and `www.w3.org` (SVG namespace).
+  - `new_script` and `external_host` mean **new**: when the stored proposal carries `oldContent`, only tags or hosts the old file didn't have count. The other kinds count on presence.
+  - Flags are computed for every created or updated file except `.md` and `.txt`.
   - The review screen shows a "touches sensitive APIs" badge, and the Approve confirmation names each flag.
   - Why: tokens live in `localStorage` on the same origin as every allowed file (§10).
 - **Answers to Otto's question (a):**
@@ -121,7 +163,8 @@ DENY  = [
   - `public/auth/**` means **any static file the build would serve under `/auth/`**. Such a page runs on our origin and receives `?code=` or `token_hash`, and Supabase accepts any path on the Site URL host (server facts §4).
   - Today the design puts no file there. The landing page's HTML is a Vite entry at **`auth/index.html`** (repo root, like `console/index.html`), and its logic lives in `src/auth/**`.
   - `auth/**` is denied explicitly. Root `auth/` isn't on ALLOW today, so this entry only keeps a future ALLOW change (for example `*.html` or `**`) from opening it.
-- Doc 04 §5.4 must match this list, including `src/types/auth.ts`, `auth/**`, `public/auth/**`, `tests/security/**` and the session-key content rule. Needs → Otto.
+- Doc 04 §5.4 must match this list, including `src/types/auth.ts`, `auth/**`, `public/auth/**`, `tests/security/**`, the session-key content rule and the build-wave-1 additions above. Needs → Otto.
+- **Open (Ward, build wave 1):** `tests/**` code runs on developer machines and in any CI that runs tests, with real credentials in the environment. Until `runs_locally` exists as a red flag, reviewers read every `tests/**` change in a proposal as executable code. If CI with secrets ever runs tests, `tests/**` moves to DENY.
 
 ## 4. GitHub tokens and the job MAC
 - **`GITHUB_TOKEN`:** a fine-grained PAT, BeachDay only, Contents read/write, no Workflows, 90 days ([D-005](../decisions.md), unchanged). It is referenced **only** by the approve Function (`proposals.mts`).

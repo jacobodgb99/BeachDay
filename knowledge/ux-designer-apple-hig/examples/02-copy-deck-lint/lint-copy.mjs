@@ -59,7 +59,10 @@ function lintDeck(enPath, others) {
     const proper = /^(Open-Meteo(\.com)?|National|Weather|Service|UV|AM|PM|NWS|°F|Leave|Use|Drink|Showing|Connect|Obey|Google|Beach|Day|Agents|Supabase)$/;
     // A deck may list its own proper nouns and product or button names in _meta.properNouns (new 2026-12-15, for the app, console and pages decks).
     const extraProper = new Set(en._meta?.properNouns ?? []);
-    const words = text.replace(/\{\w+\}/g, "").split(/\s+/).filter(Boolean).slice(1);
+    // _meta.caseExempt: regex sources of keys that quote third-party UI labels or document titles verbatim (e.g. "^guide\\.", "^res\\..*\\.title$").
+    // Those keys skip only the Title Case check; every other rule still applies.
+    const caseExempt = (en._meta?.caseExempt ?? []).some((src) => new RegExp(src).test(k));
+    const words = caseExempt ? [] : text.replace(/\{\w+\}/g, "").split(/\s+/).filter(Boolean).slice(1);
     for (const w of words) {
       const bare = w.replace(/[^\p{L}.\-°]/gu, "");
       const core = bare.replace(/\.+$/, ""); // "Google." at the end of a sentence is still Google

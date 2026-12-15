@@ -1,0 +1,90 @@
+{
+  "forecast-south-beach.json": {
+    "why": "single location, 5 days, the URL the app builds",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=25.78&longitude=-80.13&hourly=temperature_2m%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Cweather_code%2Ccloud_cover%2Cwind_speed_10m%2Cwind_gusts_10m%2Cwind_direction_10m%2Cuv_index%2Cis_day&daily=sunrise%2Csunset%2Cuv_index_max%2Ctemperature_2m_max%2Cprecipitation_probability_max%2Cweather_code&timezone=America%2FNew_York&forecast_days=5&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:18.042Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "598.3",
+      "cost": "1.7"
+    }
+  },
+  "marine-south-beach.json": {
+    "why": "single location, near cell (about 1.4 km)",
+    "url": "https://marine-api.open-meteo.com/v1/marine?latitude=25.7917&longitude=-80.125&hourly=wave_height%2Cswell_wave_height%2Cwave_period%2Csea_surface_temperature&timezone=America%2FNew_York&forecast_days=5&length_unit=imperial&temperature_unit=fahrenheit",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:19.055Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "599.0",
+      "cost": "1.0"
+    }
+  },
+  "marine-fort-lauderdale.json": {
+    "why": "far cell: Fort Lauderdale snaps about 19 km south",
+    "url": "https://marine-api.open-meteo.com/v1/marine?latitude=25.9583&longitude=-80.0417&hourly=wave_height%2Cswell_wave_height%2Cwave_period%2Csea_surface_temperature&timezone=America%2FNew_York&forecast_days=5&length_unit=imperial&temperature_unit=fahrenheit",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:20.036Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "598.0",
+      "cost": "1.0"
+    }
+  },
+  "forecast-multi.json": {
+    "why": "two locations, array response (location_id on item 2)",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=25.78%2C26.12&longitude=-80.13%2C-80.104&hourly=temperature_2m%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Cweather_code%2Ccloud_cover%2Cwind_speed_10m%2Cwind_gusts_10m%2Cwind_direction_10m%2Cuv_index%2Cis_day&daily=sunrise%2Csunset%2Cuv_index_max%2Ctemperature_2m_max%2Cprecipitation_probability_max%2Cweather_code&timezone=America%2FNew_York&forecast_days=2&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:20.673Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "594.9",
+      "cost": "3.4"
+    }
+  },
+  "marine-multi.json": {
+    "why": "two locations, array response",
+    "url": "https://marine-api.open-meteo.com/v1/marine?latitude=25.7917%2C25.9583&longitude=-80.125%2C-80.0417&hourly=wave_height%2Cswell_wave_height%2Cwave_period%2Csea_surface_temperature&timezone=America%2FNew_York&forecast_days=2&length_unit=imperial&temperature_unit=fahrenheit",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:21.654Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "596.0",
+      "cost": "2.0"
+    }
+  },
+  "marine-null-land.json": {
+    "why": "all-null marine values: cell_selection=nearest on a land cell (26.125, -80.125)",
+    "url": "https://marine-api.open-meteo.com/v1/marine?latitude=26.125&longitude=-80.125&hourly=wave_height%2Cswell_wave_height%2Cwave_period%2Csea_surface_temperature&timezone=America%2FNew_York&forecast_days=3&length_unit=imperial&temperature_unit=fahrenheit&cell_selection=nearest",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:22.637Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "595.0",
+      "cost": "1.0"
+    }
+  },
+  "forecast-dst-2026-11-01.json": {
+    "why": "DST end (2026-11-01 02:00): the API fixes utc_offset_seconds for the whole response",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=25.78&longitude=-80.13&hourly=temperature_2m%2Capparent_temperature%2Cprecipitation_probability%2Cprecipitation%2Cweather_code%2Ccloud_cover%2Cwind_speed_10m%2Cwind_gusts_10m%2Cwind_direction_10m%2Cuv_index%2Cis_day&daily=sunrise%2Csunset%2Cuv_index_max%2Ctemperature_2m_max%2Cprecipitation_probability_max%2Cweather_code&timezone=America%2FNew_York&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&start_date=2026-10-31&end_date=2026-11-02",
+    "status": 200,
+    "recordedAt": "2026-12-15T18:41:23.846Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "593.2",
+      "cost": "1.7"
+    }
+  },
+  "forecast-error-400.json": {
+    "why": "HTTP 400 body: there is no rip_current_risk variable (D-002)",
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=25.78&longitude=-80.13&hourly=rip_current_risk",
+    "status": 400,
+    "recordedAt": "2026-12-15T18:41:24.476Z",
+    "rateLimit": {
+      "limit": "600.0",
+      "remaining": "592.2",
+      "cost": "1.0"
+    }
+  }
+}

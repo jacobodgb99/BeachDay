@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Beach Day</title>
+  <!-- Beach Day maskable icon. Owner: Sable. Same drawing language as icon.svg, with a tighter safe zone for
+       launchers that crop harder than the standard mask. The background is full-bleed; every essential shape
+       sits inside a circle of radius 160 (31%) around (256,256), inside the 40% (204.8) the maskable spec requires.
+       Farthest essential point: the lower wave end at about 149 from the centre.
+       Use for the manifest "maskable" 512 icon if the single-drawing pipeline (icon.svg) crops too much on a device. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6CCBF0"/>
+      <stop offset="0.6" stop-color="#FFE7B0"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1798D1"/>
+      <stop offset="1" stop-color="#0A5FB4"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFE27A"/>
+      <stop offset="1" stop-color="#FFB22E"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="256" cy="292" r="112" fill="#FFFFFF" fill-opacity="0.35"/>
+  <circle cx="256" cy="292" r="84" fill="url(#sun)"/>
+  <path d="M0 292 C64 284 128 300 192 292 S320 284 384 292 S480 300 512 292 V512 H0 Z" fill="url(#sea)"/>
+  <path d="M178 346 q26-22 52 0 t52 0 t52 0" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M196 392 q20-18 40 0 t40 0 t40 0" fill="none" stroke="#E6F6FC" stroke-opacity="0.85" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

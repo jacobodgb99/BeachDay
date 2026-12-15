@@ -1,0 +1,957 @@
+/* ==========================================================================
+   Beach Day design tokens, base styles and shared component CSS.
+   Owner: Sable (ui-designer-apple-liquid-glass). Specs: docs/design/visual/*.md.
+
+   RULES
+   1. Components use these tokens only. No raw hex, no px colours. A missing token is a design request.
+   2. Glass (.glass) is for the controls layer: the sticky header, the Approve bar, the chat composer, the
+      sheet toolbar. Never put long text, the score or an advisory on glass.
+   3. Every text/background pair is listed in docs/design/visual/contrast.md and in
+      docs/design/visual/contrast/pairs.json. If you change a colour, re-run
+      `node docs/design/visual/contrast/check-contrast.mjs` (exits 1 on any failure).
+   4. The glass fill is 88 % opaque on purpose. It was chosen so text passes over the WORST backdrop
+      (pure black under the light glass, pure white under the dark glass). Do not lower it.
+   5. Appearance modes: light (default), dark (prefers-color-scheme), increased contrast
+      (prefers-contrast: more, light and dark) and sunlight (html[data-appearance="sun"], the user's switch,
+      always light, always high contrast). Reduced transparency and reduced motion have their own blocks.
+   6. CSP is 'self' (style-src 'self'): no inline style attributes, no remote fonts or assets. Data: URIs for
+      images are allowed (img-src 'self' data:) but this file uses none.
+   ========================================================================== */
+
+/* ---------- 1. Tokens: light (default) ---------- */
+:root {
+  color-scheme: light dark;
+  accent-color: var(--color-accent);
+
+  /* surfaces (content layer: always opaque) */
+  --color-bg: #f4f7fa;              /* page */
+  --color-bg-sky: #dff1fb;          /* top of the page gradient (gives the glass header something to blur) */
+  --color-surface: #ffffff;         /* cards */
+  --color-surface-raised: #f9fbfd;  /* sheets, dialogs, the solid glass fallback */
+  --color-surface-sunken: #eaf0f5;  /* chips, hunk headers, disabled controls */
+  --color-track: #d3dce5;           /* decorative: ring track, skeleton shimmer (the number carries the value) */
+
+  /* text */
+  --color-text: #0b1620;
+  --color-text-secondary: #46535f;
+  --color-text-on-accent: #ffffff;
+  --color-link: #0a5fb4;
+  --color-danger: #b3261e;          /* error text and destructive outlines; always with an icon or a word */
+  --color-success: #0d7a3e;
+
+  /* accent (sea blue) */
+  --color-accent: #0a5fb4;
+  --color-accent-hover: #0956a3;
+  --color-accent-pressed: #084a8f;
+  --color-accent-tint: rgb(10 95 180 / 0.12);   /* current-page pill, selected day background */
+  --color-focus: #0a5fb4;
+
+  /* lines */
+  --color-divider: rgb(11 22 32 / 0.12);        /* decoration only (never the only edge of a control) */
+  --color-border-control: #6b7885;              /* inputs, outlined buttons: 3:1 or better */
+
+  /* score labels. Always shown with the word and the number; the colour is a third cue, never the only one */
+  --score-great: #0d7a3e;
+  --score-good: #0a5fb4;
+  --score-fair: #8a5a00;
+  --score-poor: #b3261e;
+
+  /* advisories and banners: icon + text + coloured start edge */
+  --advisory-info-bg: #e8f1fb;    --advisory-info-edge: #0a5fb4;
+  --advisory-warn-bg: #fff3d1;    --advisory-warn-edge: #8a5a00;
+  --advisory-danger-bg: #fde7e4;  --advisory-danger-edge: #b3261e;
+
+  /* console diff: glyph (+ / −) and edge style (solid / dashed) carry the meaning, colour only helps */
+  --diff-add-bg: #e3f4e8;         --diff-add-edge: #0d7a3e;
+  --diff-remove-bg: #fde8e6;      --diff-remove-edge: #b3261e;
+
+  /* glass (controls layer only). Alpha 0.88 is the worst-case-checked value. */
+  --glass-fill: rgb(255 255 255 / 0.88);
+  --glass-stroke: rgb(11 22 32 / 0.12);
+  --glass-filter: blur(20px) saturate(180%);
+  --glass-elev: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 6px 20px rgb(11 22 32 / 0.12);
+
+  /* elevation: three levels, no more */
+  --elev-1: 0 1px 2px rgb(11 22 32 / 0.08), 0 1px 1px rgb(11 22 32 / 0.04);   /* cards */
+  --elev-2: 0 6px 20px rgb(11 22 32 / 0.12), 0 1px 2px rgb(11 22 32 / 0.08);  /* popovers, floating bars */
+  --elev-3: 0 16px 48px rgb(11 22 32 / 0.24), 0 2px 6px rgb(11 22 32 / 0.12); /* sheets, dialogs */
+
+  /* "Continue with Google" (Google's light theme; see docs/design/visual/auth.md for why it is the same in every mode) */
+  --google-btn-bg: #ffffff;
+  --google-btn-text: #1f1f1f;
+  --google-btn-stroke: #747775;
+
+  /* stroke widths (thicker in increased-contrast and sunlight modes) */
+  --stroke-hairline: 1px;
+  --stroke-control: 1px;
+  --stroke-focus: 3px;
+  --stroke-edge: 4px;
+  --focus-offset: 2px;
+  --ring-stroke: 10;     /* unitless: SVG user units of the 120-unit score ring */
+  --icon-stroke: 2;
+
+  /* type: system stack only (SF Pro on Apple devices). rem, so text size settings and zoom scale it */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --text-large-title: 2.125rem;   /* 34 */
+  --text-title-1: 1.75rem;        /* 28 */
+  --text-title-2: 1.375rem;       /* 22 */
+  --text-headline: 1.0625rem;     /* 17, semibold */
+  --text-body: 1.0625rem;         /* 17 */
+  --text-callout: 1rem;           /* 16 */
+  --text-subhead: 0.9375rem;      /* 15 */
+  --text-footnote: 0.8125rem;     /* 13 */
+  --text-caption: 0.75rem;        /* 12: the smallest size allowed */
+  --text-score: 3rem;             /* 48 */
+  --text-code: 0.875rem;          /* 14 */
+  --lh-tight: 1.2;
+  --lh-snug: 1.35;
+  --lh-body: 1.5;
+  --lh-prose: 1.6;
+  --weight-body: 400;             /* 500 in increased-contrast and sunlight modes. Never below 400. */
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* space (rem; 1 unit = 4 px at the default text size) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* shape */
+  --radius-sm: 0.625rem;        /* 10 */
+  --radius-md: 1rem;            /* 16 */
+  --radius-control: 1.375rem;   /* 22: a capsule at the 44 px control height */
+  --radius-card: 1.25rem;       /* 20 */
+  --radius-lg: 1.5rem;          /* 24 */
+  --radius-sheet: 1.75rem;      /* 28 */
+  --radius-pill: 999px;
+
+  /* layout */
+  --target-min: 2.75rem;        /* 44 px minimum for every main control */
+  --header-h: 3.5rem;           /* 56 px, plus the top safe area */
+  --content-max: 40rem;         /* forecast, auth, info pages */
+  --content-max-wide: 64rem;    /* console on wide screens */
+  --prose-max: 42rem;
+
+  /* stacking */
+  --z-action-bar: 90;
+  --z-header: 100;
+  --z-skip: 150;
+  --z-sheet: 200;
+
+  /* motion: short, purposeful, calm. Zeroed by prefers-reduced-motion. */
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
+  --motion-sheet: 300ms;
+  --motion-fade: 120ms;           /* the reduced-motion alternative: a quick fade, not zeroed */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.2, 0.5, 1);   /* a small, calm overshoot */
+}
+
+/* ---------- 2. Tokens: dark ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0b0d10;
+    --color-bg-sky: #12263a;
+    --color-surface: #16191d;
+    --color-surface-raised: #1c2025;
+    --color-surface-sunken: #22272d;
+    --color-track: #3a424b;
+
+    --color-text: #f2f5f8;
+    --color-text-secondary: #a9b4bf;
+    --color-text-on-accent: #ffffff;
+    --color-link: #7cc0ff;
+    --color-danger: #ff8a80;
+    --color-success: #4fd08a;
+
+    --color-accent: #1f6fc4;
+    --color-accent-hover: #2575cc;
+    --color-accent-pressed: #2575cc;     /* pressed adds scale(.98); a darker fill would fall under 3:1 on the card */
+    --color-accent-tint: rgb(124 192 255 / 0.16);
+    --color-focus: #7cc0ff;
+
+    --color-divider: rgb(255 255 255 / 0.14);
+    --color-border-control: #8793a0;
+
+    --score-great: #4fd08a;
+    --score-good: #7cc0ff;
+    --score-fair: #f0b84a;
+    --score-poor: #ff8a80;
+
+    --advisory-info-bg: #14263a;    --advisory-info-edge: #7cc0ff;
+    --advisory-warn-bg: #33260a;    --advisory-warn-edge: #f0b84a;
+    --advisory-danger-bg: #3a1512;  --advisory-danger-edge: #ff8a80;
+
+    --diff-add-bg: #0f2a1a;         --diff-add-edge: #4fd08a;
+    --diff-remove-bg: #3a1512;      --diff-remove-edge: #ff8a80;
+
+    --glass-fill: rgb(28 32 37 / 0.88);
+    --glass-stroke: rgb(255 255 255 / 0.14);
+    --glass-elev: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 6px 20px rgb(0 0 0 / 0.5);
+
+    --elev-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 1px 1px rgb(0 0 0 / 0.3);
+    --elev-2: 0 6px 20px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+    --elev-3: 0 16px 48px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* ---------- 3. Tokens: increased contrast (light). Declares every token the dark block declares. ---------- */
+@media (prefers-contrast: more) {
+  :root {
+    --color-bg: #ffffff;
+    --color-bg-sky: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-raised: #ffffff;
+    --color-surface-sunken: #f1f4f7;
+    --color-track: #c3ccd5;
+
+    --color-text: #000000;
+    --color-text-secondary: #26313b;
+    --color-text-on-accent: #ffffff;
+    --color-link: #084a8f;
+    --color-danger: #9c1c15;
+    --color-success: #0a5c2e;
+
+    --color-accent: #084a8f;
+    --color-accent-hover: #063d78;
+    --color-accent-pressed: #063d78;
+    --color-accent-tint: rgb(8 74 143 / 0.14);
+    --color-focus: #084a8f;
+
+    --color-divider: #26313b;
+    --color-border-control: #000000;
+
+    --score-great: #0a5c2e;
+    --score-good: #084a8f;
+    --score-fair: #6b4400;
+    --score-poor: #9c1c15;
+
+    --advisory-info-bg: #ffffff;    --advisory-info-edge: #084a8f;
+    --advisory-warn-bg: #ffffff;    --advisory-warn-edge: #6b4400;
+    --advisory-danger-bg: #ffffff;  --advisory-danger-edge: #9c1c15;
+
+    --diff-add-bg: #ffffff;         --diff-add-edge: #0a5c2e;
+    --diff-remove-bg: #ffffff;      --diff-remove-edge: #9c1c15;
+
+    --glass-fill: var(--color-surface-raised);
+    --glass-stroke: #000000;
+    --glass-filter: none;
+    --glass-elev: none;
+
+    --elev-1: none;
+    --elev-2: none;
+    --elev-3: none;
+
+    --google-btn-stroke: #1f1f1f;
+
+    --stroke-hairline: 2px;
+    --stroke-control: 2px;
+    --stroke-focus: 4px;
+    --stroke-edge: 6px;
+    --ring-stroke: 14;
+    --icon-stroke: 2.5;
+    --weight-body: 500;
+  }
+}
+
+/* ---------- 3b. Tokens: increased contrast (dark). Overrides every colour the light block set. ---------- */
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #000000;
+    --color-bg-sky: #000000;
+    --color-surface: #000000;
+    --color-surface-raised: #000000;
+    --color-surface-sunken: #14171b;
+    --color-track: #3a4450;
+
+    --color-text: #ffffff;
+    --color-text-secondary: #d7dee5;
+    --color-text-on-accent: #000000;
+    --color-link: #a9d4ff;
+    --color-danger: #ffa8a0;
+    --color-success: #4fd08a;
+
+    --color-accent: #a9d4ff;
+    --color-accent-hover: #c8e2ff;
+    --color-accent-pressed: #c8e2ff;
+    --color-accent-tint: rgb(169 212 255 / 0.18);
+    --color-focus: #a9d4ff;
+
+    --color-divider: #d7dee5;
+    --color-border-control: #ffffff;
+
+    --score-great: #4fd08a;
+    --score-good: #7cc0ff;
+    --score-fair: #f0b84a;
+    --score-poor: #ff8a80;
+
+    --advisory-info-bg: #000000;    --advisory-info-edge: #a9d4ff;
+    --advisory-warn-bg: #000000;    --advisory-warn-edge: #f0b84a;
+    --advisory-danger-bg: #000000;  --advisory-danger-edge: #ffa8a0;
+
+    --diff-add-bg: #000000;         --diff-add-edge: #4fd08a;
+    --diff-remove-bg: #000000;      --diff-remove-edge: #ffa8a0;
+
+    --glass-fill: var(--color-surface-raised);
+    --glass-stroke: #ffffff;
+    --glass-filter: none;
+    --glass-elev: none;
+
+    --google-btn-stroke: #747775;
+  }
+}
+
+/* ---------- 4. Tokens: sunlight mode ----------
+   html[data-appearance="sun"] is set by the user's "Sunlight mode" switch (footer, every page).
+   It is always light and always high contrast, whatever the system says: the values equal the
+   increased-contrast (light) block. (0,2,0) specificity beats every :root block above, so it also wins
+   over dark and dark+more. It declares every token those blocks declare. Keep it identical to section 3. */
+:root[data-appearance="sun"] {
+  color-scheme: light;
+
+  --color-bg: #ffffff;
+  --color-bg-sky: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #f1f4f7;
+  --color-track: #c3ccd5;
+
+  --color-text: #000000;
+  --color-text-secondary: #26313b;
+  --color-text-on-accent: #ffffff;
+  --color-link: #084a8f;
+  --color-danger: #9c1c15;
+  --color-success: #0a5c2e;
+
+  --color-accent: #084a8f;
+  --color-accent-hover: #063d78;
+  --color-accent-pressed: #063d78;
+  --color-accent-tint: rgb(8 74 143 / 0.14);
+  --color-focus: #084a8f;
+
+  --color-divider: #26313b;
+  --color-border-control: #000000;
+
+  --score-great: #0a5c2e;
+  --score-good: #084a8f;
+  --score-fair: #6b4400;
+  --score-poor: #9c1c15;
+
+  --advisory-info-bg: #ffffff;    --advisory-info-edge: #084a8f;
+  --advisory-warn-bg: #ffffff;    --advisory-warn-edge: #6b4400;
+  --advisory-danger-bg: #ffffff;  --advisory-danger-edge: #9c1c15;
+
+  --diff-add-bg: #ffffff;         --diff-add-edge: #0a5c2e;
+  --diff-remove-bg: #ffffff;      --diff-remove-edge: #9c1c15;
+
+  --glass-fill: var(--color-surface-raised);
+  --glass-stroke: #000000;
+  --glass-filter: none;
+  --glass-elev: none;
+
+  --elev-1: none;
+  --elev-2: none;
+  --elev-3: none;
+
+  --google-btn-stroke: #1f1f1f;
+
+  --stroke-hairline: 2px;
+  --stroke-control: 2px;
+  --stroke-focus: 4px;
+  --stroke-edge: 6px;
+  --ring-stroke: 14;
+  --icon-stroke: 2.5;
+  --weight-body: 500;
+}
+
+/* ---------- 5. Reduced transparency (limited support; prefers-contrast: more covers the rest) ---------- */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-fill: var(--color-surface-raised);
+    --glass-filter: none;
+  }
+}
+
+/* ---------- 6. Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0.01ms;
+    --motion-base: 0.01ms;
+    --motion-sheet: 0.01ms;
+  }
+}
+
+/* ==========================================================================
+   Base elements
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-size: 100%;
+  /* WCAG 2.4.11: the sticky header (and the Approve bar, when present) never covers the focused element */
+  scroll-padding-block-start: calc(var(--header-h) + env(safe-area-inset-top) + var(--space-4));
+}
+html:has(.action-bar, .composer) { scroll-padding-block-end: 9rem; }
+
+body {
+  margin: 0;
+  min-block-size: 100vh;
+  background-color: var(--color-bg);
+  background-image: linear-gradient(180deg, var(--color-bg-sky) 0, var(--color-bg) 22rem);
+  background-repeat: no-repeat;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--weight-body);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+
+h1, h2, h3, h4 { margin: 0 0 var(--space-3); color: var(--color-text); font-weight: var(--weight-bold); line-height: var(--lh-tight); text-wrap: balance; }
+h1 { font-size: var(--text-large-title); }
+h2 { font-size: var(--text-title-1); }
+h3 { font-size: var(--text-title-2); }
+h4 { font-size: var(--text-headline); font-weight: var(--weight-semibold); line-height: var(--lh-snug); }
+p { margin: 0 0 var(--space-3); }
+small { font-size: var(--text-footnote); }
+strong, b { font-weight: var(--weight-bold); }
+
+/* in-text links are always underlined: colour is not the only cue (WCAG 1.4.1) */
+a { color: var(--color-link); text-decoration: underline; text-decoration-thickness: max(1px, 0.07em); text-underline-offset: 0.2em; }
+a:hover { text-decoration-thickness: max(2px, 0.1em); }
+
+:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); outline-offset: var(--focus-offset); }
+:focus:not(:focus-visible) { outline: none; }
+[tabindex="-1"]:focus { outline: none; }   /* programmatic focus on headings: the heading is announced, no ring */
+
+img, svg, video { max-inline-size: 100%; }
+hr { border: 0; border-block-start: var(--stroke-hairline) solid var(--color-divider); margin: var(--space-6) 0; }
+code, kbd, samp, pre { font-family: var(--font-mono); font-size: 0.9375em; }
+table { border-collapse: collapse; }
+ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
+
+::selection { background: var(--color-accent-tint); }
+
+/* ==========================================================================
+   Utilities
+   ========================================================================== */
+.sr-only {
+  position: absolute !important;
+  inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.text-secondary { color: var(--color-text-secondary); }
+.text-footnote { font-size: var(--text-footnote); line-height: var(--lh-snug); }
+.text-subhead { font-size: var(--text-subhead); }
+.text-title-2 { font-size: var(--text-title-2); font-weight: var(--weight-bold); line-height: var(--lh-tight); }
+.text-headline { font-size: var(--text-headline); font-weight: var(--weight-semibold); line-height: var(--lh-snug); }
+.text-mono { font-family: var(--font-mono); font-size: var(--text-code); }
+.text-center { text-align: center; }
+.nowrap { white-space: nowrap; }
+.tabular { font-variant-numeric: tabular-nums; }
+.mt-0 { margin-block-start: 0 !important; }
+.mb-0 { margin-block-end: 0 !important; }
+
+/* layout */
+.page { display: flex; flex-direction: column; min-block-size: 100vh; min-block-size: 100dvh; }
+.page > main { flex: 1 0 auto; padding-block: var(--space-4) var(--space-8); }
+.container {
+  inline-size: 100%;
+  max-inline-size: var(--content-max);
+  margin-inline: auto;
+  padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+}
+.container--wide { max-inline-size: var(--content-max-wide); }
+.stack > * + * { margin-block-start: var(--stack-gap, var(--space-4)); }
+.stack--tight { --stack-gap: var(--space-2); }
+.stack--loose { --stack-gap: var(--space-6); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cluster-gap, var(--space-3)); }
+.cluster--between { justify-content: space-between; }
+
+/* icons: <svg class="icon" aria-hidden="true"><use href="…/icons.svg#i-check"/></svg> */
+.icon {
+  inline-size: 1.5rem; block-size: 1.5rem; flex: none;
+  fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round;
+}
+.icon--sm { inline-size: 1.25rem; block-size: 1.25rem; }
+
+/* ==========================================================================
+   Material: glass (controls layer only)
+   Solid by default. Translucent only where backdrop-filter works AND the mode allows it
+   (the tokens turn the blur off in reduced-transparency, increased-contrast and sunlight modes).
+   ========================================================================== */
+.glass {
+  background: var(--color-surface-raised);
+  border: var(--stroke-hairline) solid var(--glass-stroke);
+  box-shadow: var(--glass-elev);
+  color: var(--color-text);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-fill);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+}
+
+/* ==========================================================================
+   Shell: skip link, sticky header, footer
+   ========================================================================== */
+.skip-link {
+  position: absolute; z-index: var(--z-skip);
+  inset-inline-start: var(--space-4); inset-block-start: calc(env(safe-area-inset-top) + var(--space-2));
+  min-block-size: var(--target-min); display: inline-flex; align-items: center; padding: 0 var(--space-4);
+  border-radius: var(--radius-control); background: var(--color-accent); color: var(--color-text-on-accent);
+  font-weight: var(--weight-semibold); text-decoration: none;
+  transform: translateY(-300%);
+}
+.skip-link:focus { transform: none; }
+
+.site-header {
+  position: sticky; inset-block-start: 0; z-index: var(--z-header);
+  padding-block-start: env(safe-area-inset-top);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  border-inline: 0; border-block-start: 0; border-radius: 0;
+}
+.site-header__inner {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-block-size: var(--header-h);
+  max-inline-size: var(--content-max-wide); margin-inline: auto;
+  padding-inline: var(--space-4);
+}
+.brand {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-block-size: var(--target-min);
+  color: var(--color-text); font-size: var(--text-headline); font-weight: var(--weight-bold); text-decoration: none;
+}
+.brand__mark { inline-size: 2rem; block-size: 2rem; border-radius: 0.5rem; flex: none; }
+.site-header__spacer { flex: 1 1 auto; }
+.site-nav { display: none; margin: 0; padding: 0; list-style: none; gap: var(--space-1); }
+.site-nav a, .site-footer__nav a {
+  display: inline-flex; align-items: center; min-block-size: var(--target-min); padding-inline: var(--space-3);
+  border-radius: var(--radius-control); color: var(--color-text); font-size: var(--text-callout); font-weight: var(--weight-medium); text-decoration: none;
+}
+.site-nav a[aria-current="page"], .site-footer__nav a[aria-current="page"] {
+  background: var(--color-accent-tint); font-weight: var(--weight-bold); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.3em;
+}
+@media (min-width: 48rem) { .site-nav { display: flex; } }
+@media (hover: hover) { .site-nav a:hover, .site-footer__nav a:hover { background: var(--color-accent-tint); } }
+
+.site-footer {
+  margin-block-start: var(--space-8);
+  padding-block: var(--space-6) calc(var(--space-6) + env(safe-area-inset-bottom));
+  border-block-start: var(--stroke-hairline) solid var(--color-divider);
+  color: var(--color-text-secondary); font-size: var(--text-footnote); line-height: var(--lh-snug);
+}
+.site-footer__nav { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.site-footer__nav a { color: var(--color-link); padding-inline: var(--space-3); }
+.site-footer__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+
+/* ==========================================================================
+   Surfaces: card (content layer, never glass)
+   ========================================================================== */
+.card {
+  background: var(--color-surface); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-card);
+  box-shadow: var(--elev-1); padding: var(--space-4);
+}
+.card--flush { padding: 0; overflow: hidden; }
+.card__title { margin: 0 0 var(--space-2); font-size: var(--text-headline); font-weight: var(--weight-semibold); line-height: var(--lh-snug); }
+.card__meta { margin: 0; color: var(--color-text-secondary); font-size: var(--text-subhead); }
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
+.btn {
+  --btn-bg: var(--color-surface);
+  --btn-fg: var(--color-text);
+  --btn-border: var(--color-border-control);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-block-size: var(--target-min); min-inline-size: var(--target-min);
+  padding: var(--space-2) var(--space-5);
+  background: var(--btn-bg); color: var(--btn-fg);
+  border: var(--stroke-control) solid var(--btn-border); border-radius: var(--radius-control);
+  font: inherit; font-weight: var(--weight-semibold); line-height: 1.25; text-align: center; text-decoration: none;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-spring);
+}
+.btn:active { transform: scale(0.98); }
+.btn--primary { --btn-bg: var(--color-accent); --btn-fg: var(--color-text-on-accent); --btn-border: var(--color-accent); }
+.btn--danger { --btn-fg: var(--color-danger); --btn-border: var(--color-danger); }          /* outlined, e.g. Reject */
+.btn--quiet { --btn-bg: transparent; --btn-fg: var(--color-link); --btn-border: transparent; }
+.btn--icon { padding: 0; inline-size: var(--target-min); }
+.btn--block { display: flex; inline-size: 100%; }
+@media (hover: hover) {
+  .btn:hover { --btn-bg: var(--color-surface-sunken); }
+  .btn--primary:hover { --btn-bg: var(--color-accent-hover); --btn-border: var(--color-accent-hover); }
+}
+.btn--primary:active { --btn-bg: var(--color-accent-pressed); --btn-border: var(--color-accent-pressed); }
+/* disabled and busy keep their place in the tab order (aria-disabled, not disabled) and stay readable (>= 4.5:1) */
+.btn[aria-disabled="true"] {
+  --btn-bg: var(--color-surface-sunken); --btn-fg: var(--color-text-secondary); --btn-border: var(--color-border-control);
+  cursor: not-allowed; transform: none;
+}
+.btn[aria-busy="true"] { cursor: progress; }
+
+/* Continue with Google: our own HTML, Google's colours, the self-hosted G (src/ui/assets/google-g.svg) */
+.btn-google {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  inline-size: 100%; min-block-size: var(--target-min);
+  padding: var(--space-2) 12px;
+  background-color: var(--google-btn-bg); color: var(--google-btn-text);
+  border: 1px solid var(--google-btn-stroke); border-radius: var(--radius-control);
+  font: inherit; font-size: var(--text-callout); font-weight: var(--weight-medium); line-height: 1.25; text-align: center; text-decoration: none;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.btn-google__icon { inline-size: 1.25rem; block-size: 1.25rem; flex: none; }   /* 20 px at the default size; aspect ratio kept */
+@media (hover: hover) { .btn-google:hover { background-image: linear-gradient(rgb(31 31 31 / 0.08), rgb(31 31 31 / 0.08)); } }
+.btn-google:active { background-image: linear-gradient(rgb(31 31 31 / 0.12), rgb(31 31 31 / 0.12)); }
+.btn-google[aria-busy="true"] { cursor: progress; }
+:root[data-appearance="sun"] .btn-google { border-width: 2px; }
+@media (prefers-contrast: more) { .btn-google { border-width: 2px; } }
+
+/* ==========================================================================
+   Forms
+   ========================================================================== */
+.field { display: grid; gap: var(--space-1); }
+.field__label { font-size: var(--text-callout); font-weight: var(--weight-semibold); }
+.field__hint { margin: 0; color: var(--color-text-secondary); font-size: var(--text-footnote); line-height: var(--lh-snug); }
+.field__error {
+  display: flex; align-items: flex-start; gap: var(--space-2); margin: 0;
+  color: var(--color-danger); font-size: var(--text-subhead); font-weight: var(--weight-semibold); line-height: var(--lh-snug);
+}
+.field__row { display: flex; align-items: stretch; gap: var(--space-2); }
+.field__row > .input { flex: 1 1 auto; min-inline-size: 0; }
+
+.input, .select, .textarea {
+  inline-size: 100%; min-block-size: var(--target-min);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface); color: var(--color-text);
+  border: var(--stroke-control) solid var(--color-border-control); border-radius: var(--radius-md);
+  font: inherit; line-height: var(--lh-snug);   /* 17 px: iOS Safari does not zoom the page on focus */
+}
+.textarea { min-block-size: 5.5rem; resize: vertical; }
+.input[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--color-danger); box-shadow: inset 0 0 0 1px var(--color-danger); }
+.input[aria-disabled="true"], .input:read-only { background: var(--color-surface-sunken); }
+
+/* ==========================================================================
+   Chip (not interactive; for interactive use .btn) and badge
+   ========================================================================== */
+.chip {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  min-block-size: 1.75rem; padding: 0.125rem var(--space-3);
+  background: var(--color-surface-sunken); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-pill);
+  font-size: var(--text-footnote); font-weight: var(--weight-semibold); line-height: var(--lh-snug); white-space: nowrap;
+}
+.chip__dot { inline-size: 0.625rem; block-size: 0.625rem; flex: none; border-radius: 50%; background: var(--score, currentColor); }
+.chip--mono { font-family: var(--font-mono); font-weight: var(--weight-medium); white-space: normal; overflow-wrap: anywhere; }
+
+/* score colour hook: put .score--great|good|fair|poor on the card, ring, chip or day chip */
+.score--great { --score: var(--score-great); }
+.score--good { --score: var(--score-good); }
+.score--fair { --score: var(--score-fair); }
+.score--poor { --score: var(--score-poor); }
+
+/* ==========================================================================
+   Banner (advisories, offline, stale data, errors): icon + text + coloured start edge
+   ========================================================================== */
+.banner {
+  --banner-bg: var(--advisory-info-bg); --banner-edge: var(--advisory-info-edge);
+  display: flex; align-items: flex-start; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--banner-bg); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-inline-start: var(--stroke-edge) solid var(--banner-edge);
+  border-radius: var(--radius-md);
+}
+.banner--info { --banner-bg: var(--advisory-info-bg); --banner-edge: var(--advisory-info-edge); }
+.banner--warn { --banner-bg: var(--advisory-warn-bg); --banner-edge: var(--advisory-warn-edge); }
+.banner--danger { --banner-bg: var(--advisory-danger-bg); --banner-edge: var(--advisory-danger-edge); }
+.banner__icon { color: var(--banner-edge); margin-block-start: 0.125rem; }
+.banner__body { flex: 1 1 auto; min-inline-size: 0; }
+.banner__title { margin: 0; font-weight: var(--weight-bold); }
+.banner__text { margin: 0; }
+.banner__actions { margin-block-start: var(--space-2); display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ==========================================================================
+   Forecast: score ring, score card, day strip
+   ========================================================================== */
+.score-ring { position: relative; inline-size: 8rem; block-size: 8rem; flex: none; }
+.score-ring svg { display: block; inline-size: 100%; block-size: 100%; }
+.score-ring__track { fill: none; stroke: var(--color-track); stroke-width: var(--ring-stroke); }
+.score-ring__arc {
+  fill: none; stroke: var(--score, var(--color-accent)); stroke-width: var(--ring-stroke); stroke-linecap: round;
+  transition: stroke-dasharray var(--motion-sheet) var(--ease-standard);
+}
+.score-ring__center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.score-ring__value { font-size: var(--text-score); font-weight: var(--weight-bold); line-height: 1; font-variant-numeric: tabular-nums; }
+.score-ring__unit { margin-block-start: 0.125rem; color: var(--color-text-secondary); font-size: var(--text-footnote); }
+
+.score-card { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: var(--space-4); }
+.score-card__label { margin: 0; font-size: var(--text-title-1); font-weight: var(--weight-bold); line-height: var(--lh-tight); }
+.score-card__window { margin: var(--space-1) 0 0; font-size: var(--text-headline); font-weight: var(--weight-semibold); }
+.score-card__meta { margin: var(--space-1) 0 0; color: var(--color-text-secondary); font-size: var(--text-subhead); }
+@media (max-width: 22.5rem) { .score-card { grid-template-columns: 1fr; justify-items: start; } }
+
+.reasons { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.reasons > li { display: flex; align-items: flex-start; gap: var(--space-3); }
+.reasons .icon { margin-block-start: 0.0625rem; color: var(--color-text-secondary); }
+
+.day-strip-wrap { display: flex; align-items: center; gap: var(--space-2); }
+.day-strip {
+  flex: 1 1 auto; min-inline-size: 0;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(5.75rem, 1fr); gap: var(--space-2);
+  margin: 0; padding: var(--space-1); list-style: none;
+  overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--space-1);
+  overscroll-behavior-x: contain;
+}
+.day-strip > li { scroll-snap-align: start; display: flex; }
+.day-chip {
+  --day-border: var(--color-divider);
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1); inline-size: 100%;
+  min-block-size: 8.25rem; padding: var(--space-3) var(--space-2);
+  background: var(--color-surface); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--day-border); border-radius: var(--radius-md);
+  font: inherit; text-align: center; cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.day-chip[aria-pressed="true"], .day-chip[aria-current="true"] {
+  --day-border: var(--color-accent); border-width: 3px; background: var(--color-accent-tint); padding: calc(var(--space-3) - 2px) calc(var(--space-2) - 2px);
+}
+.day-chip__dow { font-size: var(--text-subhead); font-weight: var(--weight-bold); }
+.day-chip__date { color: var(--color-text-secondary); font-size: var(--text-footnote); }
+.day-chip__score { font-size: var(--text-title-2); font-weight: var(--weight-bold); line-height: 1; font-variant-numeric: tabular-nums; }
+.day-chip__label { font-size: var(--text-footnote); font-weight: var(--weight-semibold); }
+.day-chip__bar { inline-size: 100%; block-size: 0.5rem; display: block; }
+.day-chip__bar-track { fill: var(--color-track); }
+.day-chip__bar-fill { fill: var(--score, var(--color-accent)); }
+@media (hover: hover) { .day-chip:hover { background: var(--color-surface-sunken); } }
+
+.picker { display: grid; gap: var(--space-1); }
+.picker__label { font-size: var(--text-callout); font-weight: var(--weight-semibold); }
+
+.link-external { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); text-align: start; }
+.attribution { margin: 0; color: var(--color-text-secondary); font-size: var(--text-footnote); line-height: var(--lh-snug); }
+
+/* ==========================================================================
+   Skeleton (loading): a static block, with a shimmer only when motion is allowed
+   ========================================================================== */
+.skeleton { position: relative; overflow: hidden; min-block-size: 1em; background: var(--color-surface-sunken); border-radius: var(--radius-sm); }
+.skeleton::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, var(--color-track), transparent);
+  transform: translateX(-100%); animation: shimmer 1.4s var(--ease-standard) infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+
+/* ==========================================================================
+   Sheet and dialog (<dialog class="sheet">). Solid surface; only .sheet__bar may be glass.
+   ========================================================================== */
+dialog.sheet {
+  inline-size: min(calc(100% - 1rem), 34rem); max-block-size: min(90dvh, 44rem);
+  margin: auto; padding: 0;
+  background: var(--color-surface-raised); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-sheet);
+  box-shadow: var(--elev-3); overflow: auto;
+}
+dialog.sheet::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog.sheet[open] { animation: sheet-in var(--motion-sheet) var(--ease-spring); }
+.sheet__bar {
+  position: sticky; inset-block-start: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
+  border-width: 0 0 var(--stroke-hairline); border-radius: 0;
+}
+.sheet__title { margin: 0; font-size: var(--text-title-2); }
+.sheet__body { padding: var(--space-5); padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom)); }
+@media (max-width: 40rem) {
+  dialog.sheet { inline-size: 100%; max-inline-size: none; margin: auto 0 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+}
+@keyframes sheet-in { from { opacity: 0; transform: translateY(1.5rem); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* ==========================================================================
+   Console: agent cards, thread, composer, job steps, diff, action bar
+   ========================================================================== */
+.agent-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); margin: 0; padding: 0; list-style: none; }
+.agent-card { display: flex; flex-direction: column; gap: var(--space-3); }
+.agent-card__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.agent-card__name { margin: 0; font-size: var(--text-headline); font-weight: var(--weight-bold); }
+.agent-card__persona { color: var(--color-text-secondary); font-size: var(--text-subhead); }
+.agent-card__badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.agent-card__personality { margin: 0; color: var(--color-text-secondary); font-size: var(--text-subhead); line-height: var(--lh-snug); }
+.agent-card__knowledge summary {
+  display: flex; align-items: center; min-block-size: var(--target-min); cursor: pointer;
+  font-size: var(--text-subhead); font-weight: var(--weight-semibold);
+}
+.agent-card__files { margin: 0; padding-inline-start: var(--space-5); font-size: var(--text-footnote); }
+.agent-card__files li { overflow-wrap: anywhere; }
+.agent-card__actions { margin-block-start: auto; }
+
+.thread { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.msg {
+  max-inline-size: min(100%, 36rem); padding: var(--space-3) var(--space-4);
+  background: var(--color-surface); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-card); align-self: flex-start;
+}
+.msg--user { align-self: flex-end; background: var(--color-accent); color: var(--color-text-on-accent); border-color: var(--color-accent); }
+.msg__author { display: block; margin-block-end: var(--space-1); font-size: var(--text-footnote); font-weight: var(--weight-bold); }
+.msg__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg__body code { background: var(--color-surface-sunken); color: var(--color-text); padding: 0.1em 0.35em; border-radius: 0.375rem; }
+.msg--user .msg__body code { background: transparent; color: inherit; text-decoration: underline; }
+.msg--error { border-inline-start: var(--stroke-edge) solid var(--advisory-danger-edge); background: var(--advisory-danger-bg); }
+.msg__status { margin: var(--space-1) 0 0; font-size: var(--text-footnote); color: var(--color-text-secondary); }
+.msg--user .msg__status { color: inherit; }
+.msg--streaming .msg__body::after {
+  content: ""; display: inline-block; inline-size: 0.5em; block-size: 1em; margin-inline-start: 0.125em;
+  vertical-align: text-bottom; background: currentColor; animation: caret 1s steps(2, start) infinite;
+}
+@keyframes caret { to { visibility: hidden; } }
+
+.composer {
+  position: sticky; inset-block-end: 0; z-index: var(--z-action-bar);
+  display: flex; align-items: flex-end; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-width: var(--stroke-hairline) 0 0; border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+.composer .textarea { flex: 1 1 auto; min-block-size: var(--target-min); max-block-size: 10rem; resize: none; }
+
+.steps { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.step { display: flex; align-items: flex-start; gap: var(--space-3); min-block-size: 2rem; }
+.step__icon { margin-block-start: 0.0625rem; color: var(--color-text-secondary); }
+.step__text { flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
+.step__state { flex: none; color: var(--color-text-secondary); font-size: var(--text-footnote); font-weight: var(--weight-semibold); }
+.step--done .step__icon { color: var(--color-success); }
+.step--failed .step__icon, .step--failed .step__state { color: var(--color-danger); }
+.step--running .step__icon { color: var(--color-link); animation: spin 1.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.diff { background: var(--color-surface); border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-md); overflow: hidden; }
+.diff__head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-sunken); border-block-end: var(--stroke-hairline) solid var(--color-divider);
+}
+.diff__path { margin: 0; font-family: var(--font-mono); font-size: var(--text-footnote); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.diff__stat { margin-inline-start: auto; font-family: var(--font-mono); font-size: var(--text-footnote); font-weight: var(--weight-semibold); white-space: nowrap; }
+.diff__table { inline-size: 100%; border-collapse: separate; border-spacing: 0; font-family: var(--font-mono); font-size: var(--text-code); line-height: var(--lh-body); }
+.diff-line > * { vertical-align: top; padding-block: 0.0625rem; }
+.diff-line > :first-child { border-inline-start: var(--stroke-edge) solid transparent; }
+.diff-line__no { inline-size: 3.25rem; min-inline-size: 3.25rem; padding-inline: var(--space-2); text-align: end; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; user-select: none; }
+.diff-line__mark { inline-size: 1.75rem; min-inline-size: 1.75rem; text-align: center; font-weight: var(--weight-bold); user-select: none; }
+.diff-line__code { padding-inline-end: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.diff-line--add { background: var(--diff-add-bg); }
+.diff-line--add > :first-child { border-inline-start-color: var(--diff-add-edge); border-inline-start-style: solid; }
+.diff-line--remove { background: var(--diff-remove-bg); }
+.diff-line--remove > :first-child { border-inline-start-color: var(--diff-remove-edge); border-inline-start-style: dashed; }
+.diff-line--hunk { background: var(--color-surface-sunken); color: var(--color-text-secondary); }
+.diff-line--hunk .diff-line__code { padding-block: var(--space-1); font-style: italic; }
+.diff-note { margin: 0; padding: var(--space-3) var(--space-4); color: var(--color-text-secondary); font-size: var(--text-subhead); }
+
+.action-bar {
+  position: sticky; inset-block-end: 0; z-index: var(--z-action-bar);
+  display: flex; flex-wrap: wrap; gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-width: var(--stroke-hairline) 0 0; border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+.action-bar .btn { flex: 1 1 8rem; }
+.action-bar .btn--primary { flex-basis: 100%; }
+@media (min-width: 40rem) { .action-bar .btn--primary { flex: 2 1 12rem; } }
+
+/* ==========================================================================
+   Info pages: prose, link rows, guide steps
+   ========================================================================== */
+.prose { max-inline-size: var(--prose-max); line-height: var(--lh-prose); }
+.prose h2 { margin-block: var(--space-8) var(--space-3); }
+.prose h3 { margin-block: var(--space-6) var(--space-2); }
+.prose li + li { margin-block-start: var(--space-2); }
+.prose :not(pre) > code { background: var(--color-surface-sunken); padding: 0.1em 0.35em; border-radius: 0.375rem; border: var(--stroke-hairline) solid var(--color-divider); }
+.prose pre {
+  margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); overflow-x: auto;
+  background: var(--color-surface-sunken); border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-md);
+  font-size: var(--text-code); line-height: var(--lh-body);
+}
+
+.link-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.link-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  min-block-size: var(--target-min); padding: var(--space-3) var(--space-4);
+  background: var(--color-surface); color: var(--color-text);
+  border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-md); text-decoration: none;
+}
+.link-row__title { display: block; font-weight: var(--weight-semibold); color: var(--color-link); text-decoration: underline; text-underline-offset: 0.2em; }
+.link-row__text { display: block; color: var(--color-text-secondary); font-size: var(--text-subhead); line-height: var(--lh-snug); }
+.link-row__host { display: block; color: var(--color-text-secondary); font-size: var(--text-footnote); font-family: var(--font-mono); overflow-wrap: anywhere; }
+@media (hover: hover) { .link-row:hover { background: var(--color-surface-sunken); } }
+
+.guide-steps { counter-reset: guide; margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-4); }
+.guide-steps > li { counter-increment: guide; position: relative; padding-inline-start: 3rem; }
+.guide-steps > li::before {
+  content: counter(guide); position: absolute; inset-inline-start: 0; inset-block-start: 0;
+  display: grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem;
+  background: var(--color-accent); color: var(--color-text-on-accent); border-radius: 50%;
+  font-weight: var(--weight-bold); font-variant-numeric: tabular-nums;
+}
+.guide-steps__title { margin: 0 0 var(--space-1); font-size: var(--text-headline); font-weight: var(--weight-bold); }
+
+/* ==========================================================================
+   Auth, console layout and info-page helpers
+   ========================================================================== */
+.input::placeholder, .textarea::placeholder { color: var(--color-text-secondary); opacity: 1; }   /* placeholders are never labels */
+.input--code { font-size: var(--text-title-2); letter-spacing: 0.12em; font-variant-numeric: tabular-nums; text-align: center; }
+.link-action { display: inline-flex; align-items: center; min-block-size: var(--target-min); }
+.divider-or { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--color-text-secondary); font-size: var(--text-subhead); }
+.divider-or::before, .divider-or::after { content: ""; flex: 1 1 auto; border-block-start: var(--stroke-hairline) solid var(--color-divider); }
+.auth-card { inline-size: 100%; max-inline-size: 26rem; margin-inline: auto; }
+.auth-status { min-block-size: 1.5rem; margin: 0; color: var(--color-text-secondary); font-size: var(--text-subhead); }
+.lead { font-size: var(--text-title-2); font-weight: var(--weight-medium); line-height: var(--lh-snug); }
+.view-head { display: flex; align-items: center; gap: var(--space-2); margin-block-end: var(--space-4); }
+.view-head h1, .view-head h2 { margin: 0; }
+.console-layout { display: grid; gap: var(--space-4); }
+.console-sidebar { min-inline-size: 0; }
+@media (min-width: 64rem) {
+  .console-layout { grid-template-columns: 20rem minmax(0, 1fr); align-items: start; }
+  .console-sidebar { position: sticky; inset-block-start: calc(var(--header-h) + env(safe-area-inset-top) + var(--space-4)); }
+}
+.table-wrap { overflow-x: auto; margin: 0 0 var(--space-4); border: var(--stroke-hairline) solid var(--color-divider); border-radius: var(--radius-md); }
+.table { inline-size: 100%; font-size: var(--text-subhead); }
+.table th, .table td { padding: var(--space-2) var(--space-3); text-align: start; vertical-align: top; border-block-end: var(--stroke-hairline) solid var(--color-divider); }
+.table thead th { background: var(--color-surface-sunken); font-weight: var(--weight-bold); }
+.table tbody tr:last-child > * { border-block-end: 0; }
+
+/* ==========================================================================
+   Reduced motion, forced colours
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .skeleton::after { animation: none; display: none; }
+  .msg--streaming .msg__body::after { animation: none; }
+  .step--running .step__icon { animation: none; }
+  .btn:active { transform: none; }
+  dialog.sheet[open] { animation: fade-in var(--motion-fade) linear; }
+}
+:root[data-appearance="sun"] .btn:active { transform: none; }
+
+@media (forced-colors: active) {
+  .glass, .card, .banner, .diff, .chip, .link-row, .day-chip, .msg, dialog.sheet { border: 1px solid CanvasText; }
+  .glass { background: Canvas; }
+  .score-ring__track { stroke: GrayText; }
+  .score-ring__arc { stroke: Highlight; }
+  .day-chip__bar-track { fill: GrayText; }
+  .day-chip__bar-fill { fill: Highlight; }
+  .diff-line--add > :first-child, .diff-line--remove > :first-child { border-inline-start-color: CanvasText; }
+  .btn--primary, .msg--user { border: 2px solid ButtonText; }
+}

@@ -211,7 +211,9 @@ export type RedFlagKind =
   | "navigation"     // location changes, window.open, sendBeacon
   | "dynamic_code"   // eval, new Function
   | "new_script"     // new <script>, <iframe> or worker
-  | "external_host"; // absolute URL to a host other than Open-Meteo or NWS
+  | "external_host"  // absolute URL to a host other than Open-Meteo or NWS
+  | "safety_copy"    // touches safety wording (D-002: never "safe to swim"); Ward's allowlist.ts
+  | "runs_locally";  // code that runs on users' devices beyond a page view; Ward's allowlist.ts
 
 export interface RedFlag {
   readonly path: string;
