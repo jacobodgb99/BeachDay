@@ -35,7 +35,7 @@
       { "group": "design", "items": ["higLayout", "higSheets", "higAlerts", "higWriting", "higAccounts", "wcag", "wcagNew", "wcagAuth", "webdevInstall", "webdevCaching", "webdevSignin", "mdnInstall"] }
     ],
     "guide": [
-      { "id": "needs", "intro": true, "steps": 6, "check": true },
+      { "id": "needs", "intro": true, "steps": 7, "check": true },
       { "id": "repo", "intro": true, "steps": 3, "check": true },
       { "id": "netlify", "intro": true, "steps": 6, "check": true },
       { "id": "supabase", "intro": true, "steps": 5, "check": true },
@@ -54,8 +54,8 @@
         { "label": "guide.promote.code.select.label", "lines": ["guide.promote.code.select"] }
       ] },
       { "id": "console", "intro": false, "steps": 5, "check": true },
-      { "id": "security", "intro": true, "steps": 7, "check": true },
-      { "id": "after", "intro": false, "steps": 4, "check": false }
+      { "id": "security", "intro": true, "steps": 8, "check": true },
+      { "id": "after", "intro": false, "steps": 5, "check": false }
     ]
   },
 
@@ -374,7 +374,8 @@
   "guide.needs.s4": { "text": "Google Cloud: the OAuth client behind Continue with Google." },
   "guide.needs.s5": { "text": "Anthropic: an API key for Claude. Set a monthly spend limit in the Anthropic console." },
   "guide.needs.s6": { "text": "An email sender (SMTP) for sign-up and reset emails. The built-in Supabase sender is only for testing: it delivers to your own team, 2 messages an hour." },
-  "guide.needs.check": { "text": "You can open each of these dashboards." },
+  "guide.needs.s7": { "text": "Turn on two-step sign-in for your GitHub, Netlify, Google and Supabase accounts now. Anyone who gets into one of them can change or publish the site." },
+  "guide.needs.check": { "text": "You can open each of these dashboards, and each account asks for a second step when you sign in." },
 
   "guide.repo.title": { "text": "Copy the code to your GitHub account" },
   "guide.repo.intro": { "text": "Approve commits to your copy of the repository, so use your own." },
@@ -451,7 +452,7 @@
   "guide.env.s1": { "text": "Never set ANTHROPIC_BASE_URL. Beach Day refuses to call Claude if it is set, so Netlify AI Gateway never bills you." },
   "guide.env.s2": { "text": "Only two variables may start with VITE_: the Supabase URL and the publishable key. The build fails on any other." },
   "guide.env.s3": { "text": "Don't set GITHUB_TOKEN or CONSOLE_COMMITS_ENABLED yet. They belong to the last steps." },
-  "guide.env.s4": { "text": "On the Free plan every variable is visible to builds and Functions. Protect your Netlify account with two-factor sign-in." },
+  "guide.env.s4": { "text": "On the Free plan every variable is visible to builds and Functions. Protect your Netlify account with two-step sign-in (step 1 asks for it on all four accounts)." },
   "guide.env.check": { "text": "All nine variables are set." },
   "guide.env.ANTHROPIC_API_KEY": { "text": "Your own Claude API key from the Anthropic console. Set a monthly spend limit there." },
   "guide.env.GITHUB_OWNER": { "text": "Your GitHub user name." },
@@ -505,12 +506,14 @@
   "guide.security.s4": { "text": "Create a fine-grained GitHub token for this repository only. Contents: Read and write. No Workflows. Expiry 90 days. Add a reminder to renew it." },
   "guide.security.s5": { "text": "Add GITHUB_TOKEN, and set CONSOLE_COMMITS_ENABLED to true, exactly. Any other value keeps commits off." },
   "guide.security.s6": { "text": "Deploy again so Functions pick up the new values. Netlify applies variable changes to the next deploy." },
-  "guide.security.s7": { "text": "Try one small change that touches only docs. It commits but does not deploy, so it costs no credits." },
-  "guide.security.check": { "text": "Approve shows a commit link." },
+  "guide.security.s7": { "text": "Open the Agents page, then Netlify credits. On the Netlify usage page, read the credits used this month and enter that number. Without it, Approve refuses with a message about low credits." },
+  "guide.security.s8": { "text": "Try one small change that touches only docs. It commits but does not deploy, so it costs no credits." },
+  "guide.security.check": { "text": "The credit number is saved, and Approve shows a commit link." },
 
   "guide.after.title": { "text": "Keep it healthy" },
   "guide.after.s1": { "text": "Renew both GitHub tokens before they expire." },
   "guide.after.s2": { "text": "Watch your Netlify credits: 300 a month, 15 for each production deploy. Group changes into one approval." },
   "guide.after.s3": { "text": "If sign-in says it isn't available, check whether Supabase paused the project and restore it." },
-  "guide.after.s4": { "text": "If the console says it isn't set up correctly, a forbidden variable is set. Remove any Supabase secret key, service_role key, JWT secret or ANTHROPIC_BASE_URL." }
+  "guide.after.s4": { "text": "If the console says it isn't set up correctly, a forbidden variable is set. Remove any Supabase secret key, service_role key, JWT secret or ANTHROPIC_BASE_URL." },
+  "guide.after.s5": { "text": "Changes to agent and knowledge files reach the console only at the next deploy of the app. Until then the console shows the old versions. Re-enter the credit number now and then: the saved number expires." }
 }

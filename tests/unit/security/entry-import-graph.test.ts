@@ -168,10 +168,10 @@ describe("the walker itself (in-memory trees, so the check above provably bites)
   it("flags an agent-editable module and passes a denied one (checkPath is the judge)", () => {
     const g = walk("auth/index.html", tree({
       "auth/index.html": html("/src/ui/auth/landing.ts"),
-      "src/ui/auth/landing.ts": `import "../shell.ts";\nimport "../../auth/session.ts";`,
-      "src/ui/shell.ts": "", "src/auth/session.ts": "",
+      "src/ui/auth/landing.ts": `import "../../score/day.ts";\nimport "../../auth/session.ts";`,
+      "src/score/day.ts": "", "src/auth/session.ts": "",
     }));
     expect(g.problems).toEqual([]);
-    expect(agentEditable(g)).toEqual(["src/ui/shell.ts"]); // src/auth/** and src/ui/auth/** are denied; src/ui/shell.ts is not (today)
+    expect(agentEditable(g)).toEqual(["src/score/day.ts"]); // src/auth/** and src/ui/auth/** are denied; src/score/** is agent-editable by design
   });
 });

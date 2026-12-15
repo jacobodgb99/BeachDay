@@ -132,8 +132,10 @@ Used by the "env" step.
 | 11 | Migration | The `profiles` table and its rules exist |
 | 12 | Promote | Your user is `super_admin` (two SQL lines) |
 | 13 | Console | You can sign in and see the agent list |
-| 14 | Security | Commits stay off until the security review passes; then turn them on |
-| 15 | After | What to check each month (token expiry, credits, spend limit) |
+| 14 | Security | Commits stay off until the security review passes; then turn them on, record the credit number on the Agents page, and try one docs-only change |
+| 15 | After | What to check each month (token expiry, credits, spend limit), and that agent and knowledge changes reach the console only at the next app deploy |
+
+Step 1 also asks for two-step sign-in on the GitHub, Netlify, Google and Supabase accounts (Ward F-08).
 
 This table is for the reader of this doc. The page itself shows only the step text from `pages.en.json`.
 
