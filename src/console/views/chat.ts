@@ -23,13 +23,13 @@ export function chatView(ctx: Ctx, agent: AgentSummary): ChatView {
   const hintId = nextId("composer-hint");
   const errorId = nextId("composer-error");
 
-  const propose = button(tc("job.start"));
+  const propose = button(tc("job.start"), "btn", { "data-testid": "job-start" });
   const fresh = button(tc("chat.new"));
   const emptyState = h("div", { class: "card" }, h("h2", { class: "card__title" }, tc("chat.empty.title")), h("p", {}, tc("chat.empty.body", { name })));
-  const thread = h("ol", { class: "thread", role: "log", "aria-live": "off", "aria-label": title });
-  const box = h("textarea", { class: "textarea", id: fieldId, rows: 2, maxlength: 8000, "aria-describedby": hintId });
+  const thread = h("ol", { class: "thread", role: "log", "aria-live": "off", "aria-label": title, "data-testid": "chat-thread" });
+  const box = h("textarea", { class: "textarea", id: fieldId, rows: 2, maxlength: 8000, "aria-describedby": hintId, "data-testid": "chat-composer" });
   const error = h("p", { class: "field__error", id: errorId, role: "alert" });
-  const send = h("button", { class: "btn btn--primary", type: "submit" }, tc("chat.send"));
+  const send = h("button", { class: "btn btn--primary", type: "submit", "data-testid": "chat-send" }, tc("chat.send"));
   const composer = h(
     "form",
     { class: "composer glass", novalidate: true },
@@ -90,7 +90,7 @@ export function chatView(ctx: Ctx, agent: AgentSummary): ChatView {
     const body = h("div", { class: "msg__body" });
     const li = h(
       "li",
-      { class: who === "user" ? "msg msg--user" : "msg" },
+      { class: who === "user" ? "msg msg--user" : "msg", "data-testid": who === "user" ? "chat-message-user" : "chat-message-agent" },
       h("span", { class: "sr-only" }, who === "user" ? tc("chat.you.a11y") : tc("chat.agent.a11y", { name })),
       h("span", { class: "msg__author", "aria-hidden": "true" }, who === "user" ? tc("chat.you") : name),
       body,

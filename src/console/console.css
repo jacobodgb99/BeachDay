@@ -27,3 +27,13 @@
 }
 
 .view-head .btn { min-block-size: var(--target-min); }
+
+/* The diff region scrolls sideways on its own (focusable, named); "Wrap long lines" off keeps each line on one row. */
+.console-diff__scroll { overflow-x: auto; }
+.console-diff__scroll:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); outline-offset: calc(-1 * var(--focus-offset)); }
+.console-diff--nowrap .diff-line__code { white-space: pre; overflow-wrap: normal; }
+.console-diff--nowrap .diff__table { inline-size: max-content; min-inline-size: 100%; }
+
+/* Red-flag badges: icon and words, never colour alone. */
+.console-flag { display: flex; align-items: flex-start; gap: var(--space-2); }
+.console-flags { padding-inline-start: 0; list-style: none; }

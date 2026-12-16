@@ -8,7 +8,7 @@ import { h1, type Ctx, type View } from "../ui.ts";
 function card(ctx: Ctx, a: AgentSummary): HTMLLIElement {
   const id = nextId("agent");
   const name = a.persona ? `${a.persona} · ${a.name}` : a.name;
-  const chat = h("button", { class: "btn btn--primary btn--block", type: "button", "aria-label": tc("agent.chat.a11y", { name: a.persona ?? a.name }) }, tc("agent.chat"));
+  const chat = h("button", { class: "btn btn--primary btn--block", type: "button", "data-testid": "agent-chat", "aria-label": tc("agent.chat.a11y", { name: a.persona ?? a.name }) }, tc("agent.chat"));
   chat.addEventListener("click", () => ctx.go(`#/agents/${a.id}`));
   const skills = a.skills.length
     ? h("ul", { class: "agent-card__files" }, ...a.skills.map((s) => h("li", {}, s)))
@@ -21,7 +21,7 @@ function card(ctx: Ctx, a: AgentSummary): HTMLLIElement {
     {},
     h(
       "article",
-      { class: "card agent-card", "aria-labelledby": id },
+      { class: "card agent-card", "aria-labelledby": id, "data-testid": "agent-card", "data-agent-id": a.id },
       h("header", { class: "agent-card__head" }, h("h2", { id, class: "agent-card__name" }, name)),
       h(
         "div",
@@ -61,7 +61,7 @@ export function agentsView(ctx: Ctx): View {
 
   const searchId = nextId("agent-search");
   const search = h("input", { class: "input", id: searchId, type: "search", autocomplete: "off", spellcheck: "false" });
-  const count = h("p", { role: "status", class: "console-count" });
+  const count = h("p", { role: "status", class: "console-count", "data-testid": "agents-count" });
   const none = h("p", { hidden: true }, tc("agents.search.empty"));
   const items = agents.map((a) => ({ a, li: card(ctx, a), text: `${a.persona ?? ""} ${a.name} ${a.description}`.toLowerCase() }));
   const list = h("ul", { class: "agent-grid" }, ...items.map((i) => i.li));

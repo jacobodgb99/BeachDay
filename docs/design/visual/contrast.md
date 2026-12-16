@@ -55,12 +55,14 @@ Ratio columns: **L** light · **D** dark · **HL** high contrast light = sunligh
 
 | Pair | L | D | HL = sun | HD |
 |---|---|---|---|---|
-| `--color-text-on-accent` on `--color-accent` (primary button, user bubble) | 6.35 | 5.08 | 8.80 | 13.55 |
-| on `--color-accent-hover` | 7.31 | 4.67 | 10.79 | 15.77 |
-| on `--color-accent-pressed` | 8.80 | 4.67 | 10.79 | 15.77 |
-| `--color-accent` against `--color-surface` (button edge) | 6.35 | 3.47 | 8.80 | 13.55 |
-| `--color-accent` against `--color-bg` | 5.90 | 3.83 | 8.80 | 13.55 |
-| `--color-accent-hover` against `--color-surface` | 7.31 | 3.78 | 10.79 | 15.77 |
+| `--color-text-on-accent` on `--color-accent` (primary button, user bubble) | 6.35 | 5.52 | 8.80 | 13.55 |
+| on `--color-accent-hover` | 7.31 | 5.13 | 10.79 | 15.77 |
+| on `--color-accent-pressed` | 8.80 | 5.13 | 10.79 | 15.77 |
+| `--color-accent` against `--color-surface` (button edge) | 6.35 | 3.20 | 8.80 | 13.55 |
+| `--color-accent` against `--color-bg` | 5.90 | about 3.5 | 8.80 | 13.55 |
+| `--color-accent-hover` against `--color-surface` | 7.31 | 3.44 | 10.79 | 15.77 |
+
+**2026-12-16 change (dark primary button).** Dark fills moved from `#1f6fc4` / `#2575cc` (5.08 rest, 4.67 hover and pressed) to `#1d69bc` / `#206fc0` (5.52, 5.13), and every text-on-accent pair now has a 4.7 minimum in `pairs.json`. Tess's axe run measured 4.49 once; the checker saw only the token pair. The primary button is an opaque fill in `tokens.css` (not glass), so I could not confirm backdrop blending as the cause: it may be a hover or pressed frame mid-transition. Dark values above were computed by hand, not run: the orchestrator runs the checker. Ask Tess to log the button state when axe reports a ratio.
 | `--color-border-control` against `--color-surface` (inputs, outlined buttons) | 4.51 | 5.63 | 21.00 | 21.00 |
 | against `--color-bg` | 4.20 | 6.20 | 21.00 | 21.00 |
 | against `--color-surface-sunken` | 3.93 | 4.81 | 19.02 | 17.98 |

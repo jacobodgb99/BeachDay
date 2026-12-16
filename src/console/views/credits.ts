@@ -12,11 +12,11 @@ const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: 
 
 export function creditsView(ctx: Ctx): View {
   const heading = h1(tc("budget.title"));
-  const facts = h("div", { class: "stack stack--tight" });
+  const facts = h("div", { class: "stack stack--tight", "data-testid": "credits-facts" });
   const fieldId = nextId("credits");
   const hintId = nextId("credits-hint");
   const errorId = nextId("credits-error");
-  const input = h("input", { class: "input", id: fieldId, type: "text", inputmode: "numeric", autocomplete: "off", "aria-describedby": hintId });
+  const input = h("input", { class: "input", id: fieldId, type: "text", inputmode: "numeric", autocomplete: "off", "aria-describedby": hintId, "data-testid": "credits-field" });
   const error = h("p", { class: "field__error", id: errorId, role: "alert" });
   const saved = h("p", { role: "status" });
   const save = button(tc("budget.action.save"), "btn btn--primary");

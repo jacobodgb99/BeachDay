@@ -257,7 +257,9 @@ export function mountAuthView(opts: AuthViewOptions): AuthViewHandle {
         const r = await auth.requestPasswordReset(email);
         submit.busy(null);
         setStatus("");
-        if (r.ok) { show({ name: "check", purpose: "recovery" }); moved(); return; } // the same screen whether or not the account exists
+        // The same screen whether or not the account exists: success, and Supabase's email rate limit (which is per address and would
+        // otherwise tell a person that this address already got an email).
+        if (r.ok || r.error === "rate_limited") { show({ name: "check", purpose: "recovery" }); moved(); return; }
         fail(alert, r.error, () => form.requestSubmit());
       });
     });

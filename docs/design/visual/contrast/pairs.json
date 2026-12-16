@@ -21,9 +21,9 @@
     { "fg": "--color-danger", "bg": "--color-surface-sunken", "min": 4.5 },
     { "fg": "--color-danger", "bg": "--advisory-danger-bg", "min": 4.5 },
     { "fg": "--color-danger", "bg": "--diff-remove-bg", "min": 4.5 },
-    { "fg": "--color-text-on-accent", "bg": "--color-accent", "min": 4.5 },
-    { "fg": "--color-text-on-accent", "bg": "--color-accent-hover", "min": 4.5 },
-    { "fg": "--color-text-on-accent", "bg": "--color-accent-pressed", "min": 4.5 },
+    { "fg": "--color-text-on-accent", "bg": "--color-accent", "min": 4.7, "note": "primary button: 4.7 not 4.5, a safety margin (axe measured 4.49 on a 4.67 dark state, 2026-12-16)" },
+    { "fg": "--color-text-on-accent", "bg": "--color-accent-hover", "min": 4.7 },
+    { "fg": "--color-text-on-accent", "bg": "--color-accent-pressed", "min": 4.7 },
 
     { "fg": "--color-text", "bg": "--color-accent-tint", "min": 4.5, "over": ["--color-surface", "--color-bg"] },
     { "fg": "--color-text-secondary", "bg": "--color-accent-tint", "min": 4.5, "over": ["--color-surface", "--color-bg"] },

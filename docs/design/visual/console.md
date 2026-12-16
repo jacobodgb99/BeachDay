@@ -51,7 +51,7 @@ States: default · hover (≥ hover devices: the Chat button hovers; the card it
 | Part | Spec |
 |---|---|
 | `.msg` (agent) | solid `--color-surface`, 1 px divider, radius 20 px, 12 × 16 px padding, max 36 rem, aligned **start** |
-| `.msg--user` | `--color-accent` fill, `--color-text-on-accent` text (6.35:1 L, 5.08 D, 8.80 HC L, 13.55 HC D), aligned **end**. Position and the "You" label carry the author; colour is the third cue |
+| `.msg--user` | `--color-accent` fill, `--color-text-on-accent` text (6.35:1 L, 5.52 D, 8.80 HC L, 13.55 HC D), aligned **end**. Position and the "You" label carry the author; colour is the third cue |
 | `.msg__author` | 13 px bold, above the text |
 | `.msg__body` | 17 px, `white-space: pre-wrap`, `overflow-wrap: anywhere`. Inline `code` on sunken with 1 px divider. Text only: if Markdown is rendered later, build DOM nodes, never `innerHTML` |
 | Streaming (`.msg--streaming`) | a block caret (`::after`, 0.5 em × 1 em) blinks at 1 s steps while text arrives; **reduced motion: the caret is static**, and the visible `.msg__status` "Writing…" is the real signal. Append tokens into one text node; do not re-render the whole thread. `aria-busy="true"` on the message, **no** live region on the thread, so a screen reader does not read every token. When the stream ends, remove `--streaming` and `aria-busy` and update the single polite status line once (4.1.3) |

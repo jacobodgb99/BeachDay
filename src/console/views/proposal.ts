@@ -24,6 +24,10 @@ const REVISE_CODES = new Set(["proposal_invalid", "proposal_stale"]);
 
 export const flagText = (kind: string): string => (hasConsoleKey(`flag.${kind}`) ? tc(`flag.${kind}`) : tc("proposal.flags.title"));
 const flagLine = (f: RedFlag): string => tc("proposal.flag.line", { flag: flagText(f.kind), path: f.path });
+/** Red-flag badges: a warning icon and the words (never colour alone), one line per flag, named again in the confirmation. */
+const flagList = (flags: readonly RedFlag[]): HTMLUListElement =>
+  h("ul", { class: "console-list console-flags", "data-testid": "red-flags" },
+    ...flags.map((f) => h("li", { class: "console-flag", "data-flag": f.kind }, icon("alert", "icon--sm"), h("span", {}, flagLine(f)))));
 const oldOf = (f: ProposalFile): string | null => (f.action === "create" ? null : f.oldContent);
 const newOf = (f: ProposalFile): string | null => (f.action === "delete" ? null : f.content);
 
@@ -56,9 +60,13 @@ function fileSection(f: ProposalFile, index: number): { section: HTMLElement; de
       const cls = row.kind === "add" ? "diff-line diff-line--add" : row.kind === "remove" ? "diff-line diff-line--remove" : "diff-line";
       tbody.append(h("tr", { class: cls }, h("td", { class: "diff-line__no", "aria-hidden": "true" }, String(row.no)), h("td", { class: "diff-line__mark" }, ...mark), h("td", { class: "diff-line__code" }, row.text)));
     }
-    details.append(h("table", { class: "diff__table" }, h("caption", { class: "sr-only" }, tc("proposal.diff.region.a11y", { path: f.path })), tbody));
+    // The region scrolls sideways on its own and is focusable, so a keyboard can scroll it; "Wrap long lines" is the other way
+    // to read a long line (console-flows §7, WCAG 1.4.10). The table keeps its caption for screen readers.
+    const region = h("div", { class: "console-diff__scroll", role: "region", tabindex: "0", "aria-label": tc("proposal.diff.region.a11y", { path: f.path }) },
+      h("table", { class: "diff__table" }, h("caption", { class: "sr-only" }, tc("proposal.diff.region.a11y", { path: f.path })), tbody));
+    details.append(region);
   }
-  return { section: h("section", { class: "diff", "aria-labelledby": titleId }, head, details), details, title };
+  return { section: h("section", { class: "diff", "aria-labelledby": titleId, "data-testid": "proposal-file", "data-path": f.path, "data-action": f.action }, head, details), details, title };
 }
 
 interface State {
@@ -70,7 +78,8 @@ export function proposalView(ctx: Ctx, id: string): View {
   const heading = h1(tc("proposal.title"));
   const notice = h("div", { role: "status" });
   const body = h("div", { class: "stack" }, h("p", {}, tc("agents.loading")));
-  const element = h("div", { class: "stack" }, h("div", { class: "view-head" }, backButton(ctx)), heading, notice, body);
+  const element = h("div", { class: "stack", "data-testid": "proposal-view" }, h("div", { class: "view-head" }, backButton(ctx)), heading, notice, body);
+  let wrap = true; // "Wrap long lines": on by default, kept across reloads of this screen
   let state: State | null = null;
   let liveTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -111,16 +120,16 @@ export function proposalView(ctx: Ctx, id: string): View {
         "div",
         { class: "cluster" },
         h("span", {}, tc("proposal.by", { name: agentName })),
-        h("span", { class: "chip" }, icon(STATUS_ICON[p.status], "icon--sm"), h("span", {}, tc(`proposal.status.${p.status}`))),
+        h("span", { class: "chip", "data-testid": "proposal-status", "data-status": p.status }, icon(STATUS_ICON[p.status], "icon--sm"), h("span", {}, tc(`proposal.status.${p.status}`))),
         h("span", { class: "chip" }, plural("proposal.files", p.files.length)),
-        h("span", { class: "chip chip--mono" }, tc("proposal.fingerprint", { id: p.diffHash.slice(0, 8) })),
+        h("span", { class: "chip chip--mono", "data-testid": "proposal-fingerprint", "data-diff-hash": p.diffHash }, tc("proposal.fingerprint", { id: p.diffHash.slice(0, 8) })),
       ),
       h("section", { class: "card stack stack--tight" }, h("h2", { class: "card__title" }, tc("proposal.summary.label")), h("p", { class: "msg__body" }, p.summary)),
     );
     parts.push(
       p.redFlags.length === 0
         ? banner("info", null, [tc("proposal.sensitive.none")], { icon: "check-circle" })
-        : banner("warn", tc("proposal.flags.title"), [h("ul", { class: "console-list" }, ...p.redFlags.map((f) => h("li", {}, flagLine(f))))]),
+        : banner("warn", tc("proposal.flags.title"), [flagList(p.redFlags)]),
     );
     if (p.status === "pending") parts.push(banner("info", null, creditFacts(budget)));
     parts.push(...statusBanner(p));
@@ -137,7 +146,14 @@ export function proposalView(ctx: Ctx, id: string): View {
     const collapse = button(tc("proposal.diff.collapseAll"));
     expand.addEventListener("click", () => files.forEach((f) => (f.details.open = true)));
     collapse.addEventListener("click", () => files.forEach((f) => (f.details.open = false)));
-    tools.append(expand, collapse);
+    const wrapId = nextId("diff-wrap");
+    const wrapBox = h("input", { type: "checkbox", id: wrapId, checked: wrap });
+    const filesBox = h("div", { class: wrap ? "stack" : "stack console-diff--nowrap" });
+    wrapBox.addEventListener("change", () => {
+      wrap = wrapBox.checked;
+      filesBox.classList.toggle("console-diff--nowrap", !wrap);
+    });
+    tools.append(expand, collapse, h("div", { class: "console-check" }, wrapBox, h("label", { for: wrapId }, tc("proposal.diff.wrap"))));
     parts.push(tools);
     if (files.length > 3) {
       parts.push(
@@ -155,10 +171,11 @@ export function proposalView(ctx: Ctx, id: string): View {
         ),
       );
     }
-    parts.push(...files.map((f) => f.section));
+    filesBox.append(...files.map((f) => f.section));
+    parts.push(filesBox);
 
     // The decision, after the diffs
-    const decision = h("div", { class: "console-decision" });
+    const decision = h("div", { class: "console-decision", "data-testid": "proposal-decision" });
     if (p.status === "pending") {
       decision.append(
         h("p", {}, tc(noDeploy ? "proposal.deploy.none" : "proposal.deploy.hint")),
@@ -196,12 +213,14 @@ export function proposalView(ctx: Ctx, id: string): View {
     const section = h("section", { class: "card stack stack--tight", "aria-labelledby": nextId("commit") }, title);
     section.setAttribute("aria-labelledby", (title.id = nextId("commit-title")));
     if (p.commitSha && p.commitUrl && /^https:\/\//.test(p.commitUrl)) {
-      section.append(h("p", {}, externalLink(tc("commit.link", { sha: p.commitSha.slice(0, 7) }), p.commitUrl, { icon: true })));
+      const link = externalLink(tc("commit.link", { sha: p.commitSha.slice(0, 7) }), p.commitUrl, { icon: true });
+      link.dataset.testid = "commit-link";
+      section.append(h("p", {}, link));
     }
     if (noDeploy) {
       section.append(h("p", { role: "status" }, tc("commit.noDeploy")));
     } else {
-      const live = h("p", { role: "status" }, tc("commit.deploying"));
+      const live = h("p", { role: "status", "data-testid": "commit-live" }, tc("commit.deploying"));
       section.append(live, h("p", { class: "card__meta" }, tc("commit.deploying.hint")));
       if (p.commitSha) watchLive(p.commitSha, live);
     }
@@ -237,7 +256,7 @@ export function proposalView(ctx: Ctx, id: string): View {
   // ─── Approve ─────────────────────────────────────────────────────────────
 
   function approveButton(noDeploy: boolean): HTMLButtonElement {
-    const b = button(tc("proposal.approve"), "btn btn--primary");
+    const b = button(tc("proposal.approve"), "btn btn--primary", { "data-testid": "approve-open" });
     b.addEventListener("click", () => openConfirm(b, noDeploy));
     return b;
   }
@@ -247,8 +266,9 @@ export function proposalView(ctx: Ctx, id: string): View {
     const shown = state.proposal; // the diff and hash this screen was drawn from
     const budget = state.budget;
     const sheet = createSheet(tc("proposal.approve.confirm.title"));
-    const alert = h("div", { role: "alert", class: "stack stack--tight" });
-    const approve = button(tc("proposal.approve"), "btn btn--primary");
+    sheet.dialog.dataset.testid = "approve-confirm";
+    const alert = h("div", { role: "alert", class: "stack stack--tight", "data-testid": "approve-alert" });
+    const approve = button(tc("proposal.approve"), "btn btn--primary", { "data-testid": "approve-send" });
     const cancel = button(tc("console.cancel"));
     const actions = h("div", { class: "console-actions" }, cancel, approve);
     let sending = false;
@@ -272,7 +292,7 @@ export function proposalView(ctx: Ctx, id: string): View {
       { class: "stack" },
       h("p", {}, tc(noDeploy ? "proposal.approve.confirm.noDeploy" : "proposal.approve.confirm.deploy")),
       h("ul", { class: "console-list" }, ...shown.files.map((f) => h("li", {}, h("span", { class: "chip" }, tc(`file.action.${f.action}`)), " ", h("span", { class: "text-mono" }, f.path)))),
-      shown.redFlags.length ? h("div", {}, h("p", { class: "banner__title" }, tc("proposal.flags.title")), h("ul", { class: "console-list" }, ...shown.redFlags.map((f) => h("li", {}, flagLine(f))))) : null,
+      shown.redFlags.length ? h("div", {}, h("p", { class: "banner__title" }, tc("proposal.flags.title")), flagList(shown.redFlags)) : null,
       noDeploy ? null : h("p", {}, tc("proposal.deploy.credits")),
       ...creditFacts(budget).map((line) => h("p", {}, line)),
       unknownCredits ? h("p", {}, credits) : null,
@@ -386,9 +406,10 @@ export function proposalView(ctx: Ctx, id: string): View {
   // ─── Reject and Revise ───────────────────────────────────────────────────
 
   function rejectButton(): HTMLButtonElement {
-    const b = button(tc("proposal.reject"), "btn btn--danger");
+    const b = button(tc("proposal.reject"), "btn btn--danger", { "data-testid": "reject-open" });
     b.addEventListener("click", () => {
       const sheet = createSheet(tc("proposal.reject.confirm.title"));
+      sheet.dialog.dataset.testid = "reject-confirm";
       const alert = h("div", { role: "alert" });
       const yes = button(tc("proposal.reject"), "btn btn--danger");
       const no = button(tc("console.cancel"));

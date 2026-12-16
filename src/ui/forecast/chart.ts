@@ -15,7 +15,8 @@ const PAD = 8;
 const verdictKey = (score: number): string => `verdict.${labelFor(score).toLowerCase()}`;
 const scoreClass = (score: number): string => `score--${labelFor(score).toLowerCase()}`;
 
-function summary(dayScore: DayScore, byTime: ReadonlyMap<string, HourlyPoint>): string {
+/** The sentences of the text summary, one per entry (the figcaption shows each in its own paragraph; no sentence is glued in code). */
+function summary(dayScore: DayScore, byTime: ReadonlyMap<string, HourlyPoint>): string[] {
   const result = dayScore.result;
   const parts: string[] = [];
   if (result) parts.push(t("chart.summary.best", { start: hourLabel(result.bestWindow.start), end: windowEndLabel(result.bestWindow.end) }));
@@ -25,7 +26,7 @@ function summary(dayScore: DayScore, byTime: ReadonlyMap<string, HourlyPoint>): 
     if (p && (peak === undefined || p.precipProb > peak.precipProb)) peak = p;
   }
   parts.push(peak && peak.precipProb >= 30 ? t("chart.summary.rain", { pct: Math.round(peak.precipProb), time: hourLabel(peak.time) }) : t("chart.summary.rainLow"));
-  return parts.join(" ");
+  return parts;
 }
 
 function bars(hours: readonly HourScore[], dayScore: DayScore, labelId: string): SVGSVGElement {
@@ -99,7 +100,7 @@ export function renderHourly(day: DayForecast, dayScore: DayScore, dayLabel: str
   const text = summary(dayScore, byTime);
   const figure = h("figure", { class: "hourly__figure" },
     bars(hours, dayScore, capId),
-    h("figcaption", { id: capId }, `${t("chart.label", { day: dayLabel })}. ${text}`),
+    h("figcaption", { id: capId }, h("p", { class: "hourly__chart-title" }, t("chart.label", { day: dayLabel })), ...text.map((sentence) => h("p", {}, sentence))),
   );
   return h("div", { class: "stack stack--tight" }, figure, table(hours, byTime, caption));
 }

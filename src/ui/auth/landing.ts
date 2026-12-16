@@ -68,6 +68,12 @@ function loadingCard(key: string): void {
 }
 
 async function callback(): Promise<void> {
+  // /auth/callback is the Google return only. An email link (token_hash) belongs on /auth/confirm: it is unusable here, and it is
+  // dropped from the address bar without being read.
+  if (new URLSearchParams(location.search).has("token_hash")) {
+    history.replaceState(null, "", location.pathname);
+    return expiredCard();
+  }
   loadingCard("auth.callback.loading");
   const auth = await loadAuth();
   const r = await auth.completeOAuthCallback(); // strips ?code, ?error and ?next from the address bar first
@@ -77,8 +83,8 @@ async function callback(): Promise<void> {
     case "provider_cancelled": return signInInline("google_cancelled");
     case "provider_failed": return signInInline("google_failed");
     case "signup_disabled": { card.replaceChildren(); mountAuthView({ host: card, placement: "page", start: "signup", onSignedIn: () => location.assign("/") }); return; }
-    case "expired_or_invalid":
-    case "invalid_link": return otherBrowserCard();
+    case "invalid_link": return expiredCard();
+    case "expired_or_invalid": return otherBrowserCard();
     case "offline":
     case "unavailable":
     case "not_configured": return unavailableCard(r.error);

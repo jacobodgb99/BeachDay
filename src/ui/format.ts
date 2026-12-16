@@ -8,7 +8,7 @@ const NY = "America/New_York";
 /** "2026-12-15T13:00" -> "1 pm". */
 export function hourLabel(time: LocalDateTime): string {
   const hour = Number(time.slice(11, 13));
-  return `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? "am" : "pm"}`;
+  return t(hour < 12 ? "time.am" : "time.pm", { h: hour % 12 === 0 ? 12 : hour % 12 });
 }
 
 /** The window's `end` is its last hour, so the shown end is one hour later (forecast-flows.md 4.1). */
@@ -52,7 +52,14 @@ export function dayName(date: LocalDate, today: LocalDate, style: "long" | "shor
   return style === "long" ? weekdayLongOf(date) : weekdayShortOf(date);
 }
 
-const nyTime = new Intl.DateTimeFormat("en-US", { timeZone: NY, hour: "numeric", minute: "2-digit" });
+const nyTime = new Intl.DateTimeFormat("en-US", { timeZone: NY, hour: "numeric", minute: "2-digit", hour12: true });
+
+/** "7:42 am" at the beach, with the am/pm words from the copy deck. */
+function clockText(when: Date): string {
+  const parts = nyTime.formatToParts(when);
+  const part = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return t(part("dayPeriod").toLowerCase() === "pm" ? "time.pm" : "time.am", { h: `${part("hour")}:${part("minute")}` });
+}
 const nyWeekday = new Intl.DateTimeFormat("en-US", { timeZone: NY, weekday: "short" });
 
 /** "just now", "5 min ago", "3 h ago", "Mon at 7:42 am" (forecast-flows.md section 6). */
@@ -64,7 +71,7 @@ export function agoText(fetchedAtIso: string, nowMs: number): string {
   if (minutes < 60) return t("time.minAgo", { n: minutes });
   if (minutes < 24 * 60) return t("time.hourAgo", { n: Math.floor(minutes / 60) });
   const when = new Date(at);
-  return t("time.dayAt", { day: nyWeekday.format(when), time: nyTime.format(when).replace(" AM", " am").replace(" PM", " pm") });
+  return t("time.dayAt", { day: nyWeekday.format(when), time: clockText(when) });
 }
 
 const unitFmt = (unit: string, maxFrac = 0) => new Intl.NumberFormat("en-US", { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: maxFrac });

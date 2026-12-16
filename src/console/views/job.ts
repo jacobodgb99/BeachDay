@@ -25,6 +25,7 @@ interface SheetText { title: string; label: string; hint: string | null; notes: 
 /** A sheet with one instruction field. Shared by "Propose a change" and "Ask the agent to revise". */
 export function openInstructionSheet(ctx: Ctx, opener: HTMLElement | null, text: SheetText, build: (instruction: string) => JobRequest): void {
   const sheet = createSheet(text.title);
+  sheet.dialog.dataset.testid = "job-sheet";
   const fieldId = nextId("job-instruction");
   const hintId = nextId("job-hint");
   const errorId = nextId("job-error");
@@ -89,13 +90,13 @@ const minutes = new Intl.NumberFormat("en-US", { style: "unit", unit: "minute", 
 
 export function jobView(ctx: Ctx, jobId: string): View {
   const heading = h1(tc("job.title"));
-  const stateChip = h("span", { class: "chip" });
+  const stateChip = h("span", { class: "chip", "data-testid": "job-state" });
   const stateLine = h("div", { role: "status" }, stateChip);
   const elapsed = h("p", { class: "card__meta" });
-  const steps = h("ol", { class: "steps" });
+  const steps = h("ol", { class: "steps", "data-testid": "job-steps" });
   const empty = h("p", {}, tc("job.progress.empty"));
   const pollNote = h("p", { role: "status", class: "card__meta" });
-  const outcome = h("div", { class: "stack" });
+  const outcome = h("div", { class: "stack", "data-testid": "job-outcome" });
   const element = h(
     "div",
     { class: "stack" },
@@ -114,6 +115,7 @@ export function jobView(ctx: Ctx, jobId: string): View {
   let failures = 0;
 
   const showState = (s: JobState) => {
+    stateChip.dataset.state = s;
     stateChip.replaceChildren(icon(STATE_ICON[s], "icon--sm"), h("span", {}, tc(`job.state.${s}`)));
   };
 

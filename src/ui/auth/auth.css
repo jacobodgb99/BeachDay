@@ -6,3 +6,4 @@
 .field__error[hidden] { display: none; }
 .link-action { justify-content: flex-start; padding-inline: 0; }
 .banner__actions .btn { flex: 0 1 auto; }
+.field__row .btn--quiet { padding-inline: 0; }

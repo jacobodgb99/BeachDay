@@ -25,8 +25,14 @@ export function mountForecast(main: HTMLElement): void {
   const select = h("select", { id: "beach", class: "select", disabled: true });
   const locate = h("button", { class: "btn btn--quiet", type: "button" }, t("beach.pick.location"));
   const locateNote = h("p", { class: "field__hint mb-0", role: "status" });
-  const picker = h("div", { class: "card picker" }, h("label", { class: "picker__label", for: "beach" }, t("beach.pick.title")), select);
-  if ("geolocation" in navigator) picker.append(locate, locateNote);
+  // Once a beach is chosen the picker folds into one 44 pt button (the beach name and a chevron), so the verdict comes first.
+  const currentName = h("span", { class: "picker__name" });
+  const current = h("button", { class: "btn picker__current", type: "button", "aria-expanded": "false", hidden: true }, currentName, icon("chevron-down"));
+  const field = h("div", { class: "picker__field" }, h("label", { class: "picker__label", for: "beach" }, t("beach.pick.title")), select);
+  const picker = h("div", { class: "card picker" }, current, field);
+  if ("geolocation" in navigator) field.append(locate, locateNote);
+  let expanded = false;
+  let focusedFirstRun = false;
 
   const status = h("span", { class: "forecast-status", role: "status" });
   const staleChip = h("span", { class: "chip", hidden: true }, icon("alert", "icon--sm"), t("status.stale"));
@@ -62,7 +68,19 @@ export function mountForecast(main: HTMLElement): void {
       select.append(h("optgroup", { label: county }, ...(groups.get(county) ?? []).map((b) => h("option", { value: b.id }, b.name))));
     }
   }
-  select.addEventListener("change", () => chooseBeach(select.value));
+  select.addEventListener("change", () => {
+    chooseBeach(select.value);
+    if (select.value !== "") {
+      expanded = false;
+      render();
+      current.focus();
+    }
+  });
+  current.addEventListener("click", () => {
+    expanded = true;
+    render();
+    select.focus();
+  });
   refresh.addEventListener("click", () => void load(true));
 
   locate.addEventListener("click", () => {
@@ -78,7 +96,13 @@ export function mountForecast(main: HTMLElement): void {
           if (km < bestKm) { best = b; bestKm = km; }
         }
         if (best === null || bestKm > 96.5) locateNote.textContent = t("beach.pick.locationFar"); // about 60 miles
-        else { locateNote.textContent = ""; chooseBeach(best.id); }
+        else {
+          locateNote.textContent = "";
+          chooseBeach(best.id);
+          expanded = false;
+          render();
+          current.focus();
+        }
       },
       (err) => { locateNote.textContent = t(err.code === err.PERMISSION_DENIED ? "beach.pick.locationDenied" : "beach.pick.locationFailed"); },
       { timeout: 10_000, maximumAge: 600_000 },
@@ -117,12 +141,12 @@ export function mountForecast(main: HTMLElement): void {
     about.addEventListener("click", () => openAboutSheet(about));
     const text = h("div", {}, label,
       h("p", { class: "score-card__window" }, result ? bestWindowText(result.bestWindow.start, result.bestWindow.end) : t("window.none")),
-      h("p", { class: "score-card__meta" }, `${name}, ${dateText}`),
+      h("p", { class: "score-card__meta" }, t("day.dateLine", { day: name, date: dateText })),
       m.afterHours && isDefault ? h("p", { class: "score-card__meta" }, t("day.afterHours")) : null,
       about);
     const card = h("section", { class: `card score-card ${result ? scoreClass(result.label) : ""}`, "aria-labelledby": "score-title" },
       h("div", { class: "score-ring", "aria-hidden": "true" }, ring(result),
-        h("div", { class: "score-ring__center" }, h("span", { class: "score-ring__value" }, result ? String(result.score) : "—"), result ? h("span", { class: "score-ring__unit" }, "/ 100") : null)),
+        h("div", { class: "score-ring__center" }, h("span", { class: "score-ring__value" }, result ? String(result.score) : "—"), result ? h("span", { class: "score-ring__unit" }, t("score.outOf")) : null)),
       text);
     label.id = "score-title";
     return card;
@@ -153,13 +177,15 @@ export function mountForecast(main: HTMLElement): void {
     const bar = svgEl("svg", { class: "day-chip__bar", viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" },
       svgEl("rect", { class: "day-chip__bar-track", width: 100, height: 8, rx: 4 }),
       result ? svgEl("rect", { class: "day-chip__bar-fill", width: result.score, height: 8, rx: 4 }) : null);
-    const button = h("button", { class: `day-chip ${result ? scoreClass(result.label) : ""}`, type: "button", "aria-pressed": "false", "aria-label": aria },
+    const button = h("button", { class: `day-chip ${result ? scoreClass(result.label) : ""}`, type: "button", "aria-pressed": "false" },
       h("span", { class: "day-chip__dow" }, dayName(entry.date, m.today, "short")),
       h("span", { class: "day-chip__date" }, monthDayOf(entry.date)),
       icon(weatherIcon(entry.day.code)),
       h("span", { class: "day-chip__score" }, result ? String(result.score) : "—"),
       bar,
-      h("span", { class: "day-chip__label" }, result ? result.label : t("score.none")));
+      h("span", { class: "day-chip__label" }, result ? result.label : t("score.none")),
+      // the name is the visible text plus this (WCAG 2.5.3: the accessible name contains the visible label)
+      result ? h("span", { class: "sr-only" }, bestWindowText(result.bestWindow.start, result.bestWindow.end)) : null);
     button.addEventListener("click", () => {
       selectDate(entry.date);
       const announce = document.getElementById("announce");
@@ -205,7 +231,9 @@ export function mountForecast(main: HTMLElement): void {
       h("p", { class: "note-line mb-0" }, icon("info"), h("span", {}, t("notice.flags"))),
       externalLink(t("link.rip"), beach.nwsSurfZoneUrl, { class: "btn btn--block link-external", icon: true, exactName: true }),
       h("p", { class: "text-subhead mb-0" }, t("notice.scoreMeaning")),
-      result?.marineUsed ? h("p", { class: "text-footnote text-secondary mb-0" }, t("marine.source")) : null);
+      result?.marineUsed ? h("p", { class: "text-footnote text-secondary mb-0" }, t("marine.source")) : null,
+      h("p", { class: "attribution" },
+        externalLink(t("attribution"), t("attribution.url")), " · ", externalLink(t("attribution.license"), t("attribution.license.url")), " · ", t("attribution.note")));
   }
 
   // hourly details are built the first time the disclosure opens (the chart code loads then)
@@ -247,6 +275,19 @@ export function mountForecast(main: HTMLElement): void {
     if (s.beaches && select.options.length <= 1) fillOptions(s.beaches);
     select.disabled = s.beaches === null;
     if (select.value !== (s.beachId ?? "")) select.value = s.beachId ?? "";
+    const collapsed = beach !== null && !expanded;
+    current.hidden = !collapsed;
+    field.hidden = collapsed;
+    current.setAttribute("aria-expanded", "false");
+    if (beach) {
+      currentName.textContent = beach.name;
+      current.setAttribute("aria-label", t("beach.change.a11y", { beach: beach.name }));
+    }
+    // First run: the select can take focus only once it is enabled (a disabled control ignores focus()).
+    if (!focusedFirstRun && s.beaches !== null && s.beachId === null && !select.disabled) {
+      focusedFirstRun = true;
+      if (document.activeElement === null || document.activeElement === document.body) select.focus({ preventScroll: true });
+    }
     heading.textContent = beach ? beach.name : t("app.name");
 
     // status line (the one live region)
@@ -290,7 +331,7 @@ export function mountForecast(main: HTMLElement): void {
       } else if (mode.startsWith("error-")) {
         const offline = s.errorKind === "network" && !s.online;
         cardSlot.append(offline
-          ? errorCard("offline.title", "error.offlineNoCache", () => void load(true))
+          ? errorCard("offline.title", "offline.body", () => void load(true))
           : errorCard("error.noCache.title", `error.openmeteo.${s.errorKind ?? "network"}.body`, () => void load(true)));
       } else if (visible && forecast && beach) {
         const date = s.selectedDate ?? visible.defaultDate;
@@ -322,5 +363,4 @@ export function mountForecast(main: HTMLElement): void {
 
   subscribe(render);
   render();
-  if (getState().beachId === null) select.focus({ preventScroll: true });
 }
