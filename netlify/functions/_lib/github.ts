@@ -71,19 +71,29 @@ export async function listTree(cfg: GhConfig, sha: string): Promise<{ paths: str
 
 export const MAX_READ_BYTES = 200 * 1024;
 
-/** A text file at `sha`, or null when it doesn't exist. Throws on files over 200 KB or that aren't UTF-8 text. */
+/**
+ * The path exists at that commit but is not a regular file: a folder (the Contents API answers an array), a submodule or a
+ * symlink. Review F-03: this is "exists", never "does not exist", or a create of `src/score` would replace the whole folder.
+ */
+export class NotAFileError extends Error {}
+
+/** A text file at `sha`, or null when nothing exists at the path. Throws NotAFileError for a folder, submodule or symlink,
+ *  and GitHubError for files over 200 KB or that aren't UTF-8 text. */
 export async function readFileAt(cfg: GhConfig, path: string, sha: string): Promise<string | null> {
-  let r: { type?: unknown; encoding?: unknown; content?: unknown; size?: unknown };
+  let r: unknown;
   try {
-    r = await gh(cfg, "GET", `/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`);
+    r = await gh<unknown>(cfg, "GET", `/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`);
   } catch (e) {
     if (e instanceof GitHubError && e.status === 404) return null;
     throw e;
   }
-  if (r.type !== "file") return null;
-  if (typeof r.size === "number" && r.size > MAX_READ_BYTES) throw new GitHubError(413, "file too large");
-  if (r.encoding !== "base64" || typeof r.content !== "string") throw new GitHubError(415, "unsupported encoding");
-  const bytes = Buffer.from(r.content, "base64");
+  if (Array.isArray(r)) throw new NotAFileError("path is a folder");
+  if (typeof r !== "object" || r === null) throw new GitHubError(502, "unexpected contents shape");
+  const f = r as { type?: unknown; encoding?: unknown; content?: unknown; size?: unknown };
+  if (f.type !== "file") throw new NotAFileError("path is not a regular file");
+  if (typeof f.size === "number" && f.size > MAX_READ_BYTES) throw new GitHubError(413, "file too large");
+  if (f.encoding !== "base64" || typeof f.content !== "string") throw new GitHubError(415, "unsupported encoding");
+  const bytes = Buffer.from(f.content, "base64");
   if (bytes.length > MAX_READ_BYTES) throw new GitHubError(413, "file too large");
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);   // throws on binary / non-UTF-8
   if (text.includes("\0")) throw new GitHubError(415, "binary file");

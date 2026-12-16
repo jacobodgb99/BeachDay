@@ -1,5 +1,5 @@
 // /resources/: every link the project relies on, grouped (pages.en.json `_structure.resources`). External links open in a new tab.
-import { h, icon, nextId } from "../dom.ts";
+import { h, icon } from "../dom.ts";
 import { externalLink, internalLink } from "../links.ts";
 import { lp, structure, tp } from "./copy.ts";
 import { mountFrame, section } from "./frame.ts";
@@ -9,8 +9,7 @@ const groupId = (g: string): string => `res-${g}`;
 function row(item: string): HTMLElement {
   const title = tp(`res.${item}.title`);
   const url = lp(`res.${item}.url`);
-  const noteId = nextId("res-note");
-  const note = h("span", { class: "link-row__text", id: noteId }, tp(`res.${item}.note`));
+  const note = h("span", { class: "link-row__text" }, tp(`res.${item}.note`));
   if (url.startsWith("/")) {
     const a = internalLink("", url, { class: "link-row" });
     a.append(h("span", {}, h("span", { class: "link-row__title" }, title), note), icon("chevron-right"));
@@ -20,7 +19,7 @@ function row(item: string): HTMLElement {
   const a = externalLink(title, url, {
     class: "link-row",
     icon: true,
-    attrs: { "aria-describedby": noteId },
+    exactName: true, // the name is the visible text (title, note, host); "opens in a new tab" is its description (WCAG 2.5.3)
     children: [h("span", {}, h("span", { class: "link-row__title" }, title), note, h("span", { class: "link-row__host" }, host))],
   });
   return h("li", {}, a);
