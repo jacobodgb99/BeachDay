@@ -19,10 +19,16 @@ export function safeHref(value: string): string {
   throw new Error(`unsafe href: ${value}`);
 }
 
+/** Event handlers, inline style, srcdoc and formaction never come through `h()`. setAttribute lowercases names on HTML elements, so the check does too. */
+export function isForbiddenAttribute(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return n.startsWith("on") || n === "style" || n === "srcdoc" || n === "formaction";
+}
+
 function apply(el: Element, attrs: Attrs): void {
   for (const [name, value] of Object.entries(attrs)) {
     if (value === null || value === undefined || value === false) continue;
-    if (name.startsWith("on") || name === "style" || name === "srcdoc") throw new Error(`attribute not allowed: ${name}`);
+    if (isForbiddenAttribute(name)) throw new Error(`attribute not allowed: ${name}`);
     if (name === "href") {
       el.setAttribute(name, safeHref(String(value)));
       continue;

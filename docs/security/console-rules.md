@@ -179,6 +179,7 @@ The code is the authority for the exact list: `netlify/functions/_lib/allowlist.
 ## 4. GitHub tokens and the job MAC
 - **`GITHUB_TOKEN`:** a fine-grained PAT, BeachDay only, Contents read/write, no Workflows, 90 days ([D-005](../decisions.md), unchanged). It is referenced **only** by the approve Function (`proposals.mts`).
 - **`GITHUB_READ_TOKEN`:** the same recipe with **Contents: Read-only**. It is used only by the background run's `list_files`/`read_file`, the code that reads untrusted repo text and model output. A prompt-injected job holds no write credential.
+  - **Second, narrow use (decided 2026-12-16, review F-12):** `GET /api/budget` (`budget.mts`) may use it for one call, the count of commits on `main` since the credit baseline (`countMainCommitsSince`), so the budget screen never shows more credits than Approve #8 allows. Nothing else in that file reads GitHub, and a failed count shows "unknown". `GITHUB_TOKEN` stays in `proposals.mts` only. SEC-04 allows exactly these two files for the read token.
 - Both are visible to every Function and the build on Free (no scopes, D-004). So the split is enforced by a grep test (SEC-04) and review. Rotate both on the 90-day reminder.
 - **`JOB_HMAC_KEY`:** ≥ 32 random bytes. Used only by `POST /api/jobs` (sign) and `agent-run` (verify).
   - The MAC is over the canonical `{jobId, userId, role, verifiedAt}`, compared with `timingSafeEqual`, and valid for ≤ 300 s after `verifiedAt` (it covers Netlify's two retries). The ETag claim then makes the run happen once.

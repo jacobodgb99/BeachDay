@@ -125,7 +125,64 @@ I wrote it, so **another reviewer** checks it in wave 3 (Needs: Otto, who calls 
 
 `npx vitest run tests/unit/security/allowlist.test.ts`: 253 passed in wave 1, **300 passed in wave 3** (2026-12-15, Node 22, Vitest 5.1.2). Wave 3 added folder paths (Juno's finding), `src/ui/auth/**`, `safety_copy` and `runs_locally`. Wave-3 mutants, each killed: no `/x` child check; no literal-prefix check; no `safety_copy`; only added safety lines counted; `tests/**` not `runs_locally`; no `safety_copy` on deletes. Lower-casing the folder check is an equivalent mutant (the case-insensitive regexes already catch it). Mutants run on a scratch copy, each killed by at least one test: deny check off; case-sensitive deny; `%` allowed; dropping `src/types/console.ts`, `public/console/**` and `tests/unit/security/**`; BOM allowed anywhere; duplicates allowed; no userinfo strip; exactly-two-slashes URL parsing; red flags not diffed against `oldContent`; JWT search limited to three-part tokens; no session-key fragment rule; no `Netlify.env` rule; `weather.gov` suffix without the dot; unknown file keys allowed.
 
+## 6. Release review, 2026-12-16: console UI (§2.8) and Otto's fixes for F-01..F-04
+
+Scope: `console/index.html`, `src/console/**`, the console's imports (`src/ui/{dom,sheet,links,copy}.ts`, `src/pwa/register.ts`, JSON copy, CSS), and `netlify/functions/_lib/{credits,github}.ts`, `jobs.mts`, `proposals.mts`, `budget.mts`, `agent-run-background.mts` (commit `e4514f3`). Model text, repo text and copy in these files were read as data.
+
+### 6.1 Verdict
+
+| Gate | Verdict |
+|---|---|
+| **Push to `main`** with `CONSOLE_COMMITS_ENABLED` unset | **GO.** No blocker. Two conditions. Deploy only a Netlify build with the real `VITE_SUPABASE_URL`: a local `dist/` carries a fake Supabase origin and must not be deployed. After the deploy, run the `curl -I` check (F-06) on `/`, `/console/`, `/auth/callback` and `/api/agents`. |
+| **Enable commits** (`CONSOLE_COMMITS_ENABLED="true"`) | **NO-GO.** F-10, F-11 and F-12 must be fixed first. Every item of console rules §11 must also hold: live checks 1–3, SEC-01 and SEC-02, and the lead's L2 (MFA) and L3 (console origin) records. F-01..F-04 are no longer in the way. |
+
+### 6.2 Fixes verified
+
+- **F-01: closed for code.** `console/index.html` now loads `src/console/main.ts`. The graph test walks both entries, and every `.ts` module reached is denied. The walker is shown to bite. CSS and JSON are exempt by design. That exemption is the new F-10.
+- **F-02: fixed.** Approve #8 uses `max(ledger, commits on main since the baseline)` with the token Approve already holds. ≥ 100 commits means "far too many". A failed count gives unknown, which refuses. Tests: two pushes give estimate − 30 and a refusal, no double count, and a failed count gives `credit_budget_low` with nothing written. Residual risk is F-13.
+- **F-03: fixed for folders.**
+  - At proposal time, `readFileAt` throws `NotAFileError` for an array, a symlink or a submodule.
+  - At Approve, `assertNoPathConflicts` refuses a path that is a `tree` or `commit`, or that sits under a non-tree, before any write. A truncated tree listing fails closed.
+  - Residual risk is F-16.
+- **F-04: fixed.** The target comes from `URL` only: https (or http on localhost), no userinfo, and a missing or malformed value fails closed without sending the MAC.
+  - Otto's claim is checked at the source, read on 2026-12-16 (<https://docs.netlify.com/build/functions/environment-variables/>): "only the following variables are available to serverless functions during runtime": `URL`, `SITE_NAME`, `SITE_ID`. `DEPLOY_URL` is not among them. This matches `knowledge/netlify-engineer/docs/environment-variables-and-ai-gateway.md`.
+  - Consequence: a job started on a Deploy Preview runs on **production's** `agent-run`, with the same Blobs and key. That is not a hole, but previews can't test `agent-run` changes.
+- **F-06: partly fixed.** HSTS and `no-store` on `/console/*` are now in the rendered headers. The check on a live deploy is still open.
+- **Console UI, no finding:**
+  - Rendering: no HTML sinks in `src/console/**`, and 0 `innerHTML` in any `dist/` chunk. Model chat goes into one text node, unparsed. The SSE parser is bounded (1 MB) and unknown events are dropped. Diff rows, paths and the summary render as text nodes. `dom.ts` refuses `style`, `srcdoc` and `on*` and routes `href` through `safeHref`. `commitUrl` must start with `https://`, and external links use `noopener noreferrer`.
+  - CSP and storage: no inline script or `style=""` in any HTML entry. The console's API client sends one bearer token with `credentials: "omit"`, `no-store` and `redirect: "error"`, has a path regex, does no retry and stores nothing in web storage.
+  - Content checks: they refuse control characters (ANSI `ESC` included), bidi controls and invisible characters in file content, and paths are ASCII-safe.
+  - Approve flow:
+    - It sends the `diffHash` the screen was drawn from, and the server recomputes it.
+    - Double clicks are blocked by the `sending` guard, `aria-disabled` and the ETag claim on the server.
+    - Esc is blocked while sending. A timeout means "may have landed, reload".
+    - `reauth_required` reopens the confirmation and never re-sends by itself.
+    - `commits_disabled` is shown as its own message. The confirmation names every file and every red flag.
+
+### 6.3 New findings
+
+| Id | Sev | Where · owner | Risk → fix | Test |
+|---|---|---|---|---|
+| F-10 | **Medium** (blocks commits) | `src/console/main.ts:2` imports `src/ui/tokens.css`; `src/console/copy.ts:2` imports `src/copy/console.en.json`; `src/ui/copy.ts:5–6` imports `en.json` and `auth.en.json`. All four are agent-editable (`checkPath` → null). Owners: Ward (deny-list), Sable, Wren, Tess | An approved CSS change can hide `.console-flag`, diff rows or the confirmation list (`display:none`) or add text (`::after`) on the review screen. An approved copy change can relabel a flag (`flag.storage` → "Formatting") or soften the Approve wording, and the same applies on the `/auth/` pages. Each step looks harmless in its own diff, and the next proposal is reviewed through the altered screen. **Fix:** deny `src/copy/console.en.json`, `src/copy/auth.en.json` and `src/ui/tokens.css` (or give the console its own deny-listed token file), move the shell strings the console needs out of `en.json` (or accept `en.json` as a recorded residual), and extend the F-01 graph test to CSS and JSON for both entries. L3 (own origin) removes this class. | graph test fails on an editable CSS or JSON file reached from either entry |
+| F-11 | **Medium** (blocks commits) | `_lib/proposals.ts` diff hash and `_lib/github.ts` `commitProposal`. Owner: Otto, Tess | The lead reviews a diff against the stored `oldContent`, which neither the diff hash nor Approve checks. A record changed in Blobs (in scope: threat model, "proposal tampered with in Blobs") whose `oldContent` is the new content minus one line shows a one-line diff while the commit replaces the whole real file. **Fix:** in `assertNoPathConflicts`, for `update` and `delete`, compute the git blob SHA-1 of `oldContent` and require it to equal the head tree entry's `sha`. The stale check already proves the path is unchanged since `baseSha`. A mismatch is refused before any write. | approve test: tampered `oldContent` → refused, no tree written |
+| F-12 | **Medium** (fix before commits) | `budget.mts:32` calls `budgetStatus()` without a counter. Owner: Otto; Tess (SEC-04) | **Decision on Otto's question: yes, GET `/api/budget` reads `main`.** Without it, the budget screen and the Approve sheet's "confirm below 60" checkbox show the ledger-only figure, which can be higher than what #8 allows. The lead may then push through git believing there is room, and the hard cap pauses every site (D-004). **Fix:** pass `countMainCommitsSince` built with **`GITHUB_READ_TOKEN`** (read-only, never `GITHUB_TOKEN`); a failure shows `unknown`. Console rules §4 is updated; SEC-04 allows the read token in exactly `agent-run-background.mts` and `budget.mts`. | budget test: 2 pushes → same estimate as #8; count fails → `unknown`; SEC-04 grep |
+| F-13 | Low | `github.ts` `countMainCommitsSince`. Owner: Otto | `since` filters by commit date. Commits made before the baseline but pushed after it are not counted, which under-counts by 15 per such push. **Fix:** store `main`'s head SHA with the baseline and count with `compare/{sha}...main` (`ahead_by`), or tell the lead in the guide to push first and record the baseline after. | unit test for the chosen fix |
+| F-14 | Low | `agent-run-background.mts:191` summary check. Owner: Otto (Ward can export the pattern from `allowlist.ts`) | The summary is model text of up to 500 characters. It isn't checked for bidi or invisible characters, so it can be shown reordered on the review screen, and the commit message strips control characters but not bidi characters. **Fix:** refuse `HIDDEN_TEXT` and control characters in the summary at proposal time, and strip them in `commitMessage`. | propose test with U+202E in the summary |
+| F-15 | Low | `src/ui/dom.ts:25`. Owner: Remy | The `on*` check is case-sensitive, but `setAttribute` lowercases names on HTML elements (`onClick` gets through). Attribute names come from code only, so this is hardening. **Fix:** lowercase the name before checking it, and also refuse `formaction`. | unit test |
+| F-16 | Low | `github.ts` `assertNoPathConflicts`. Owners: Otto, Tess | In the tree listing a symlink is `type: "blob"` with mode `120000`, so Approve doesn't refuse it; only proposal time does. The repo has no symlinks or submodules today, and there are no symlink or submodule tests. **Fix:** also refuse mode `120000` or `160000`, and add harness cases for both, at proposal time and at Approve. | job and approve tests |
+
+Checks run (2026-12-16, Node 22):
+- `npx vitest run tests/unit/functions tests/unit/security`: 7 files, **542 passed**.
+- `BEACHDAY_LOCAL_BUILD=1 npm run build`: exit 0 (env check, typecheck, Vite, headers, version) and `scan-dist: dist/ is clean`.
+- `check-imports.ts .`: passed.
+- `bash knowledge/run-all-examples.sh`: 52 passed, 0 failed.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- `grep innerHTML dist/assets/*.js`: 0.
+
+Not run: Playwright, and a production build and `curl -I` on Netlify.
+
 ## Sources
+- Netlify, Functions environment variables (runtime variables): <https://docs.netlify.com/build/functions/environment-variables/>
 - OWASP LLM Prompt Injection Prevention Cheat Sheet: <https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html>
 - OWASP Cross Site Scripting Prevention, Content Security Policy and HTTP Headers cheat sheets: <https://cheatsheetseries.owasp.org/>
 - Trojan Source (CVE-2021-42574): <https://trojansource.codes/>

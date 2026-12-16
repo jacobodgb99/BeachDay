@@ -15,6 +15,8 @@ export async function expectNoAxeViolations(page: Page, label: string, scope?: s
   // @axe-core/playwright resolves its own copy of playwright-core, whose Page type differs only in version: same object at runtime.
   let builder = new AxeBuilder({ page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"] }).withTags([...AXE_TAGS]);
   if (scope) builder = builder.include(scope);
+  // A fade-in or slide (sheet, banner) in progress blends colours and gives false contrast failures: scan the settled screen.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))).catch(() => undefined);
   const { violations } = await builder.analyze();
   const strict = process.env.BD_AXE_STRICT === "1";
   const blocking = violations.filter((v) => strict || v.impact === "serious" || v.impact === "critical");
