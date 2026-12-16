@@ -11,6 +11,8 @@ import { fixmeWhileStub } from "./helpers/ui-state.ts";
 import { alertText, composer, confirmApprove, heading, openAgent, openConfirm, reachProposal } from "./helpers/console-ui.ts";
 import { button, emailField, gotoConsoleAs, passwordField, RAW_CODE } from "./helpers/ui.ts";
 
+// The console never reads the forecast app's remembered beach, and the storage test below wants only Supabase's own key.
+test.use({ beachId: null });
 test.beforeEach(() => fixmeWhileStub("console/index.html", "Otto"));
 
 /** Every /api/* request the console made carries one bearer JWT, no cookie, no job MAC, no credential in the URL (doc 04 section 5.2). */
@@ -283,6 +285,68 @@ test.describe("console: reauth_required and commits_disabled", () => {
     await expect(page.getByText(c("console.error.commits_disabled.hint"))).toBeVisible();
     await expect(page.getByRole("link", { name: /View commit/ })).toHaveCount(0);
     expect(consoleApi.approveCalls()).toHaveLength(1);
+    expect(await alertText(page)).not.toMatch(RAW_CODE);
+  });
+});
+
+// ---- the credit budget (D-004: a production deploy costs 15 of 300 monthly credits) ----
+test.describe("console: the credit budget behind Approve", () => {
+  test("credits are low: Approve stays off until the person ticks that they know, then exactly one request goes", async ({ page, supabase, consoleApi }) => {
+    consoleApi.behave.budget = "confirm";
+    await reachProposal(page, consoleApi, supabase);
+    await expect(page.getByText(c("proposal.credits.low", { left: "45" }))).toBeVisible(); // on the review screen too
+    await openConfirm(page);
+    const dialog = page.getByRole("dialog");
+    const box = dialog.getByRole("checkbox", { name: c("proposal.approve.confirm.lowCredits") });
+    await expect(box).not.toBeChecked();
+    await confirmApprove(page).click({ force: true }); // a click on a disabled-looking button must do nothing
+    expect(consoleApi.approveCalls(), "nothing is sent before the box is ticked").toHaveLength(0);
+    await box.check();
+    await confirmApprove(page).click();
+    await expect(heading(page, "commit.title")).toBeVisible();
+    expect(consoleApi.approveCalls()).toHaveLength(1);
+  });
+
+  test("enough credits: no extra tick is asked for", async ({ page, supabase, consoleApi }) => {
+    await reachProposal(page, consoleApi, supabase);
+    await openConfirm(page);
+    await expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByText(c("proposal.deploy.credits"))).toBeVisible();
+  });
+
+  test("no recent number saved: the screen says the estimate is unavailable and links to the credit page", async ({ page, supabase, consoleApi }) => {
+    consoleApi.behave.budget = "unknown";
+    await reachProposal(page, consoleApi, supabase);
+    await openConfirm(page);
+    await expect(page.getByRole("dialog").getByText(c("proposal.credits.unknown"))).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("link", { name: c("budget.link") })).toBeVisible();
+  });
+
+  test("the credit page: shows the estimate, refuses a number out of range without a request, saves a good one once", async ({ page, supabase, consoleApi }) => {
+    await gotoConsoleAs(page, supabase, LEAD);
+    await page.getByRole("link", { name: c("budget.link") }).or(page.getByRole("button", { name: c("budget.link") })).first().click();
+    await expect(heading(page, "budget.title")).toBeVisible();
+    await expect(page.getByText(c("budget.estimate", { left: "240" }))).toBeVisible();
+    const field = page.getByLabel(c("budget.field.label"));
+    for (const bad of ["301", "-1", "12.5", "abc", ""]) {
+      await field.fill(bad);
+      await page.getByRole("button", { name: c("budget.action.save"), exact: true }).click();
+      await expect(page.getByRole("alert").filter({ hasText: c("budget.error.range") })).toBeVisible();
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+    }
+    expect(consoleApi.calls.filter((x) => x.method === "POST" && x.path === "/api/budget"), "a bad number never reaches the server").toEqual([]);
+    await field.fill("60");
+    await page.getByRole("button", { name: c("budget.action.save"), exact: true }).click();
+    await expect(page.getByText(c("budget.saved"))).toBeVisible();
+    expect(consoleApi.calls.filter((x) => x.method === "POST" && x.path === "/api/budget").map((x) => x.body)).toEqual([{ creditsUsed: 60 }]);
+    expectBearerOnly(consoleApi);
+  });
+
+  test("a refusal from /api/budget reaches Wren's words, not the code", async ({ page, supabase, consoleApi }) => {
+    consoleApi.behave.budget = "rate_limited";
+    await gotoConsoleAs(page, supabase, LEAD);
+    await page.goto("/console/#/credits");
+    await expect(page.getByText(c("console.error.rate_limited")).first()).toBeVisible();
     expect(await alertText(page)).not.toMatch(RAW_CODE);
   });
 });

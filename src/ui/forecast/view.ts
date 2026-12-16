@@ -3,7 +3,7 @@
 import { distanceKm, isStale } from "../../api/openMeteo.ts";
 import type { Beach, BeachForecast, ScoreResult } from "../../types/forecast.ts";
 import { t } from "../copy.ts";
-import { h, icon, svgEl } from "../dom.ts";
+import { h, icon, nextId, svgEl } from "../dom.ts";
 import { agoText, bestWindowText, dayName, monthDayOf, weekdayShortOf, hourLabel, windowEndLabel } from "../format.ts";
 import { externalLink } from "../links.ts";
 import { openAboutSheet } from "./about-sheet.ts";
@@ -174,18 +174,19 @@ export function mountForecast(main: HTMLElement): void {
     const aria = result
       ? t("days.row.a11y", { day: long, verdict: result.label, score: result.score, start: hourLabel(result.bestWindow.start), end: windowEndLabel(result.bestWindow.end) })
       : t("days.row.noScore.a11y", { day: long });
+    const descId = nextId("day-desc");
     const bar = svgEl("svg", { class: "day-chip__bar", viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" },
       svgEl("rect", { class: "day-chip__bar-track", width: 100, height: 8, rx: 4 }),
       result ? svgEl("rect", { class: "day-chip__bar-fill", width: result.score, height: 8, rx: 4 }) : null);
-    const button = h("button", { class: `day-chip ${result ? scoreClass(result.label) : ""}`, type: "button", "aria-pressed": "false" },
+    const button = h("button", { class: `day-chip ${result ? scoreClass(result.label) : ""}`, type: "button", "aria-pressed": "false", "aria-describedby": descId },
       h("span", { class: "day-chip__dow" }, dayName(entry.date, m.today, "short")),
       h("span", { class: "day-chip__date" }, monthDayOf(entry.date)),
       icon(weatherIcon(entry.day.code)),
       h("span", { class: "day-chip__score" }, result ? String(result.score) : "—"),
       bar,
       h("span", { class: "day-chip__label" }, result ? result.label : t("score.none")),
-      // the name is the visible text plus this (WCAG 2.5.3: the accessible name contains the visible label)
-      result ? h("span", { class: "sr-only" }, bestWindowText(result.bestWindow.start, result.bestWindow.end)) : null);
+      // The accessible name is the visible text (WCAG 2.5.3); the full sentence is its description.
+      h("span", { hidden: true, id: descId }, aria));
     button.addEventListener("click", () => {
       selectDate(entry.date);
       const announce = document.getElementById("announce");

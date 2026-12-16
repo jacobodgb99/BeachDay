@@ -38,5 +38,3 @@
 .hc__band-label { fill: var(--color-text); font-size: var(--text-footnote); font-weight: var(--weight-semibold); }
 .hourly[open] > summary .icon { transform: rotate(180deg); }
 .hourly .table th, .hourly .table td { white-space: nowrap; }
-/* the visually hidden best-window text in a chip must be positioned inside it, or it widens the page */
-.day-chip { position: relative; }

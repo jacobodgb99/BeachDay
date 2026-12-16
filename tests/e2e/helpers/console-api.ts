@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
 import type {
-  AgentSummary, ApiErrorCode, ApproveResult, ChatStreamErrorCode, JobState, JobStatus, Proposal, ProposalFile, RedFlag,
+  AgentSummary, ApiErrorCode, ApproveResult, BudgetState, BudgetStatus, ChatStreamErrorCode, JobState, JobStatus, Proposal, ProposalFile, RedFlag,
 } from "../../../src/types/console.ts";
 import { API_ERROR_STATUS } from "../../../src/types/console.ts";
 
@@ -54,11 +54,13 @@ export interface ConsoleBehaviour {
   /** POST /api/proposals/{id}/approve answers, one per call; the last one repeats. ["reauth_required", "ok"] = refuse once, then commit. */
   approve: ApproveStep[];
   reject: "ok" | ApiErrorCode;
+  /** GET/POST /api/budget (the credit estimate behind Approve check #8, D-004): the state it reports, or a refusal. */
+  budget: BudgetState | ApiErrorCode;
 }
 
 export const consoleDefaults = (): ConsoleBehaviour => ({
   gate: "ok", agents: "ok", chat: "ok", chatReply: ["Hello from ", "the agent. ", "Ask me to start a change job."],
-  jobCreate: "ok", jobScript: ["running", "done"], proposal: "plain", approve: ["ok"], reject: "ok",
+  jobCreate: "ok", jobScript: ["running", "done"], proposal: "plain", approve: ["ok"], reject: "ok", budget: "ok",
 });
 
 export interface ApiCall { method: string; path: string; search: string; headers: Record<string, string>; body: unknown }
@@ -92,6 +94,7 @@ export function installConsoleApi(context: BrowserContext): Promise<ConsoleApiMo
     let approves = 0;
     let committed = false;
     let rejected = false;
+    let baseline: number | null = null;
 
     const proposal = (): Proposal => {
       const redFlags: RedFlag[] = behave.proposal === "redFlag" ? [{ path: "src/ui/tokens.css", kind: "storage" }] : [];
@@ -127,6 +130,22 @@ export function installConsoleApi(context: BrowserContext): Promise<ConsoleApiMo
       if (behave.gate !== "ok") return refuse(behave.gate);
 
       const path = url.pathname;
+      if ((req.method() === "GET" || req.method() === "POST") && path === "/api/budget") {
+        if (!["ok", "confirm", "refuse", "unknown"].includes(behave.budget)) return refuse(behave.budget as ApiErrorCode);
+        const state = behave.budget as BudgetState;
+        if (req.method() === "POST") {
+          const used = (body as { creditsUsed?: unknown } | null)?.creditsUsed;
+          if (typeof used !== "number" || !Number.isInteger(used) || used < 0 || used > 300) return refuse("invalid_request");
+          baseline = used;
+        }
+        const left = state === "unknown" ? null : state === "confirm" ? 45 : state === "refuse" ? 20 : 240;
+        const status: BudgetStatus = {
+          monthlyCredits: 300, minCredits: 30, confirmBelow: 60, state,
+          baseline: state === "unknown" ? null : { creditsUsed: baseline ?? 300 - (left ?? 0), setAt: "2026-12-14T12:00:00Z" },
+          baselineExpiresAt: state === "unknown" ? null : "2027-01-14T12:00:00Z", commitsSince: 1, jobsSince: 2, estimateLeft: left,
+        };
+        return ok(200, status);
+      }
       if (req.method() === "GET" && path === "/api/agents") {
         return behave.agents === "ok" ? ok(200, AGENTS) : refuse(behave.agents);
       }

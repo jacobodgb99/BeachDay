@@ -27,7 +27,7 @@ npm ci                                   # install from package-lock.json
 BEACHDAY_LOCAL_BUILD=1 npm run build     # env check, typecheck, vite build, dist/_headers, version.json, dist/ secret scan
 npm run dev                              # Vite dev server (http://localhost:5173)
 npm run preview                          # serve the built dist/ (http://localhost:4173)
-npm run netlify:dev -- --offline --no-open   # site + Functions + redirects + Blobs on http://localhost:8888
+npm run netlify:dev -- --offline --no-open   # serves dist/ + Functions + redirects + Blobs on http://localhost:8888 (build first)
 npm test                                 # Vitest unit tests
 npm run test:e2e                         # Playwright (Chromium), traces off
 npm run typecheck                        # tsc for src, Functions and the root configs
@@ -35,6 +35,8 @@ npm run typecheck                        # tsc for src, Functions and the root c
 
 - `BEACHDAY_LOCAL_BUILD=1` lets a local build run without the two Supabase public variables (sign-in then does not work, and the fake `dist/_headers` must never be deployed). It is refused on Netlify. To sign in locally, export `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for a development project.
 - `npm run netlify:dev` runs `npx --yes netlify-cli@27.29.0 dev`: the CLI is not a dependency (it is large). The first run downloads it.
+- `netlify dev` serves the **built `dist/`** (`[dev] framework = "#static"` in `netlify.toml`), so run `BEACHDAY_LOCAL_BUILD=1 npm run build` first and **restart** it after every rebuild (it reads `dist/_headers` only at start). Use `npm run dev` for hot reload. Locally you can check the CSP (with your Supabase origin), HSTS, the `/auth/*` and `/console/*` rewrites, `/version.json`, `GET /api/agents` giving 401 and `POST /api/agent-run` giving 202 (a background route answers 202 at once; the MAC check runs inside). You cannot check `Cache-Control` here (the CLI's static server sets `public, max-age=0` itself), so confirm `no-cache` on `/sw.js` and `no-store` on `/console/` and `/auth/*` on a Deploy Preview (0 credits).
+- If your shell sets `NODE_OPTIONS=--use-openssl-ca` (some sandboxes do), Functions fail with a 500 "invalid NODE_OPTIONS": start it with `env -u NODE_OPTIONS -u ANTHROPIC_BASE_URL npm run netlify:dev -- --offline --no-open`. The CLI also (re)writes its `netlify-*` skills into `.claude/skills/` on start; run `git status` afterwards and do not commit a diff there.
 - A local shell that sets `ANTHROPIC_BASE_URL` (some proxies do) fails a normal build on purpose (D-006). Use `BEACHDAY_LOCAL_BUILD=1` or `env -u ANTHROPIC_BASE_URL`.
 - Keep real values in an untracked `.env` (git-ignored) or in your shell, never in a file that is committed.
 

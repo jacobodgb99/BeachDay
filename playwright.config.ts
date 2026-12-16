@@ -88,7 +88,7 @@ export default defineConfig({
   ],
   webServer: {
     // The e2e build is a LOCAL build with a fake public pair (tests/e2e/helpers/env.ts): never deploy this dist/.
-    command: `${build}npx vite preview --outDir ${E2E_DIST} --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `${build}npx vite preview --bypass-lock --outDir ${E2E_DIST} --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: ORIGIN,
     reuseExistingServer: false,
     timeout: 240_000,

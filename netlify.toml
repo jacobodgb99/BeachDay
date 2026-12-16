@@ -27,6 +27,13 @@
     "!knowledge/**/node_modules/**",
   ]
 
+[dev]
+  # `netlify dev` serves the built dist/ (run `npm run build` first) instead of starting Vite, so the local
+  # check sees the real dist/_headers, the 200 rewrites and version.json. Use `npm run dev` for hot reload.
+  framework = "#static"
+  publish = "dist"
+  autoLaunch = false
+
 # Static front-end routes. A 200 rewrite keeps the query string (?code=, ?token_hash=):
 # https://docs.netlify.com/manage/routing/redirects/redirect-options/#query-parameters
 [[redirects]]
