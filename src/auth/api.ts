@@ -193,6 +193,9 @@ export function createAuthApi(deps: AuthApiDeps): AuthApi {
       const r = await attempt((c) => c.auth.resetPasswordForEmail(normaliseEmail(email), { redirectTo: emailRedirectTo(location.origin) }));
       if (!("value" in r)) return fromError(r.thrown);
       // Supabase answers the same whether or not the address has an account; so does the screen.
+      // Supabase's email-send limit is per address, so showing it would reveal that this address already got an email: answer as a
+      // success. The per-IP request limit says nothing about the account and stays an error.
+      if (r.value.error && (r.value.error as { code?: string }).code === "over_email_send_rate_limit") return { ok: true };
       return r.value.error ? fromError(r.value.error) : { ok: true };
     },
 

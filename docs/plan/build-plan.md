@@ -35,6 +35,36 @@ As in the roster, plus these assignments made by the orchestrator for this build
 
 Handoffs go through the orchestrator only (each expert's **Needs** line).
 
-## 4. Status
+## 4. Status (2026-12-16)
 
-Tracked in the orchestrator's final report.
+**Built and pushed to `main`.** The console's commits stay off (`CONSOLE_COMMITS_ENABLED` unset).
+
+Final checks:
+- Vitest: 938 passed, 1 skipped.
+- Playwright: 447 of 447 on desktop, phone (390 x 844) and pixel. This includes the Approve flow against a mocked GitHub API.
+- Typechecks are clean (app, Functions, node, tests).
+- `BEACHDAY_LOCAL_BUILD=1 npm run build` passes, and the `dist/` scan is clean.
+- Knowledge examples: 52 of 52.
+- Copy lint: 0 errors in 4 decks.
+- Contrast: 527 checks, 0 failures.
+- `netlify dev` proof (Penny) passed.
+
+Ward's verdict: pushing with commits off is **GO**. Enabling commits is **NO-GO** until all of these are done:
+- F-11: Approve checks the stored oldContent against the head tree.
+- F-12: `GET /api/budget` subtracts commits on main.
+- F-13, F-14, F-16: Otto's lows.
+- F-15: `src/ui/dom.ts` hardening (Remy).
+- console-rules §11: live checks, L2 MFA, L3 console origin.
+
+The user chose a lean finish, so these are left open, plus:
+- Remy's leftover polish: hard-coded strings in chart.ts and format.ts, note-line wrap, the Hourly details chevron, v2 screenshots.
+- Sable: check the console visually at the 48rem width.
+- Penny: `curl -I` after the deploy for `sw.js` no-cache and `/console/*` no-store.
+- Lead: accept the JS-off waiver (AC-I9, `<noscript>` only).
+
+Fixed by the orchestrator in the lean finish:
+- The reset email-limit answer moved to `src/auth/api.ts`, so the per-IP limit stays an error.
+- The chat log role moved to a wrapper (axe `listitem`).
+- Test finders updated for the folded picker and the day chips' visible names.
+- AC-A9 uses an expired token (supabase-js 2.120 keeps an unexpired session after a refused refresh).
+

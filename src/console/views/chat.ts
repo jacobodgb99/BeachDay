@@ -26,7 +26,9 @@ export function chatView(ctx: Ctx, agent: AgentSummary): ChatView {
   const propose = button(tc("job.start"), "btn", { "data-testid": "job-start" });
   const fresh = button(tc("chat.new"));
   const emptyState = h("div", { class: "card" }, h("h2", { class: "card__title" }, tc("chat.empty.title")), h("p", {}, tc("chat.empty.body", { name })));
-  const thread = h("ol", { class: "thread", role: "log", "aria-live": "off", "aria-label": title, "data-testid": "chat-thread" });
+  // The log role goes on a wrapper so the <ol> keeps its list role and its <li> messages stay valid list items (axe "listitem").
+  const thread = h("ol", { class: "thread", "data-testid": "chat-thread" });
+  const threadLog = h("div", { class: "thread-log", role: "log", "aria-live": "off", "aria-label": title }, thread);
   const box = h("textarea", { class: "textarea", id: fieldId, rows: 2, maxlength: 8000, "aria-describedby": hintId, "data-testid": "chat-composer" });
   const error = h("p", { class: "field__error", id: errorId, role: "alert" });
   const send = h("button", { class: "btn btn--primary", type: "submit", "data-testid": "chat-send" }, tc("chat.send"));
@@ -44,7 +46,7 @@ export function chatView(ctx: Ctx, agent: AgentSummary): ChatView {
     h("p", {}, tc("chat.readOnly")),
     h("div", { class: "cluster" }, propose, fresh),
     emptyState,
-    thread,
+    threadLog,
     composer,
   );
 

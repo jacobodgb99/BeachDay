@@ -74,9 +74,10 @@ test.describe("console: the gate (the server decides)", () => {
   });
 
   test("AC-A9: a refused refresh token ends the session; a network failure alone keeps the person signed in", async ({ page, supabase, consoleApi }) => {
-    // A token with 30 s left is inside supabase-js's refresh margin, so the page refreshes it on load.
+    // An access token that has already expired, so the page must refresh it on load. (supabase-js 2.120 keeps a session whose token is
+    // still inside its real lifetime after a refused proactive refresh; the session ends at the next refresh once the token expires.)
     supabase.behave.refresh = "refresh_token_not_found";
-    await supabase.signedIn(LEAD, { lifetimeS: 30 });
+    await supabase.signedIn(LEAD, { lifetimeS: -5 });
     await page.goto("/console/");
     await expect(heading(page, "auth.expired.title")).toBeVisible();
     expect(consoleApi.approveCalls()).toEqual([]); // nothing is retried for the person

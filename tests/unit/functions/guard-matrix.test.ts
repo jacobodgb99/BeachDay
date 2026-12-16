@@ -224,7 +224,7 @@ describe.each(ROUTES.filter((x) => x.approve))("Approve-level gate order (#1–#
 
 it("AUTH-API-22: GET /api/agents as a signed-in user → 403 whose body names no agent, prompt or role", async () => {
   r = await rig();
-  const res = await agents(request("/api/agents", { token: await userToken(r) }), ctx());
+  const res = await agents(request("/api/agents", { token: await userToken(r) }));
   const text = await res.text();
   expect(res.status).toBe(403);
   expect(JSON.parse(text)).toEqual({ error: "not_super_admin" });

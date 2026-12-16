@@ -12,14 +12,24 @@ export { ANA, LEAD, STORAGE_KEY };
 export const beachPicker = (page: Page): Locator => page.getByLabel(c("beach.pick.title"), { exact: true });
 
 export async function pickBeach(page: Page, name: string): Promise<void> {
+  // Once a beach is chosen the picker folds into a "{beach}, change beach" button (Wren's review); open it first.
+  const change = page.getByRole("button", { name: /, change beach$/ });
+  if (await change.isVisible()) await change.click();
   await beachPicker(page).selectOption({ label: name });
 }
 
 /** The score card heading: aria-label "Great, score 86 of 100" (score.a11y). */
 export const scoreHeading = (page: Page): Locator => page.getByRole("heading", { level: 2, name: /^(Great|Good|Fair|Poor), score \d{1,3} of 100$/ });
 
-/** One chip per day in the day strip: aria-pressed buttons named by days.row.a11y ("Friday: Good, score 71 of 100, best 10 am to 3 pm"). */
-export const dayChips = (page: Page): Locator => page.getByRole("button", { name: /: (Great|Good|Fair|Poor), score \d{1,3} of 100|: no score for this day/ });
+/** One chip per day in the day strip: aria-pressed buttons named by their visible text (WCAG 2.5.3), described by days.row.a11y
+ *  ("Friday: Good, score 71 of 100, best 10 am to 3 pm") through aria-describedby. */
+export const dayChips = (page: Page): Locator => page.locator("button.day-chip[aria-pressed]");
+
+/** The days.row.a11y sentence that describes a day chip. */
+export async function dayChipDescription(chip: Locator): Promise<string> {
+  const id = await chip.getAttribute("aria-describedby");
+  return id ? ((await chip.page().locator(`[id="${id}"]`).textContent()) ?? "") : "";
+}
 
 /** The score as the person gets it: label, number out of 100. Wren's deck: "{verdict}, score {score} of 100". */
 export const scoreRegion = (page: Page): Locator => page.getByRole("main");

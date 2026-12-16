@@ -6,7 +6,7 @@ import { c, ATTRIBUTION, FLAGS_NOTICE, NWS_LINK_TEXT } from "./helpers/copy.ts";
 import { expect, test } from "./helpers/fixtures.ts";
 import { claimsSafeToSwim } from "./helpers/safety.ts";
 import { fixmeWhileStub } from "./helpers/ui-state.ts";
-import { beachPicker, dayChips, pickBeach, SCORE_LABEL, scoreHeading } from "./helpers/ui.ts";
+import { beachPicker, dayChipDescription, dayChips, pickBeach, SCORE_LABEL, scoreHeading } from "./helpers/ui.ts";
 
 test.beforeEach(() => fixmeWhileStub("index.html", "Remy"));
 
@@ -156,7 +156,7 @@ test.describe("forecast: beaches and days", () => {
     const chips = dayChips(page);
     const second = chips.nth(1);
     await expect(second).toHaveAttribute("aria-pressed", "false");
-    const label = (await second.getAttribute("aria-label"))!; // "Sunday: Good, score 71 of 100, best 10 am to 3 pm"
+    const label = await dayChipDescription(second); // "Sunday: Good, score 71 of 100, best 10 am to 3 pm"
     const [, verdict, score] = /^[^:]+: (\w+), score (\d+) of 100/.exec(label)!;
     await second.click();
     await expect(second).toHaveAttribute("aria-pressed", "true");
