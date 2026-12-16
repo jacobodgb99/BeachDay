@@ -65,7 +65,9 @@ export const test = base.extend<Fixtures>({
         try { if (localStorage.getItem(key!) === null) localStorage.setItem(key!, id!); } catch { /* storage blocked: first run */ }
       }, [BEACH_KEY, beachId]);
     }
-    await page.clock.setFixedTime(openMeteo.now);
+    // Installed (not just fixed) so a test can jump over a timer: `await page.clock.runFor(61_000)` ends a 60 s resend cooldown.
+    // Time still flows by itself after install, so debounces, timeouts and SSE behave as in a real browser.
+    await page.clock.install({ time: openMeteo.now });
     await use(page);
   },
 });

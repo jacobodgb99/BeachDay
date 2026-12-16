@@ -31,7 +31,7 @@ for (const colorScheme of SCHEMES) {
       test("marine data missing", async ({ page, openMeteo }) => {
         openMeteo.scenario = "marineNull";
         await page.goto("/");
-        await expect(page.getByText(c("status.marineMissing")).first()).toBeVisible();
+        await expect(page.getByText(c("advisory.marine_missing.title"))).toBeVisible();
         await expectNoAxeViolations(page, "forecast, no marine data");
       });
       test("stormy day with advisories", async ({ page, openMeteo }) => {
@@ -46,11 +46,24 @@ for (const colorScheme of SCHEMES) {
         await expect(page.getByRole("button", { name: c("action.tryAgain"), exact: true })).toBeVisible();
         await expectNoAxeViolations(page, "forecast, error");
       });
-      test("beach picker open", async ({ page }) => {
+      test.describe("first run", () => {
+        test.use({ beachId: null });
+        test("beach picker (no beach remembered yet)", async ({ page }) => {
+          await page.goto("/");
+          await expect(page.getByLabel(c("beach.pick.title"), { exact: true })).toBeEnabled();
+          await expectNoAxeViolations(page, "forecast, first run, beach picker");
+        });
+      });
+
+      test("hourly details open, and the about-the-score sheet", async ({ page }) => {
         await page.goto("/");
-        await page.getByRole("button", { name: /change beach|beach/i }).first().click();
+        await expect(page.getByRole("main")).toContainText(SCORE_LABEL);
+        await page.getByText(c("hourly.title"), { exact: true }).click();
+        await expect(page.getByRole("table")).toBeVisible();
+        await expectNoAxeViolations(page, "forecast, hourly details open");
+        await page.getByRole("button", { name: c("about.link"), exact: true }).click();
         await expect(page.getByRole("dialog")).toBeVisible();
-        await expectNoAxeViolations(page, "forecast, beach picker");
+        await expectNoAxeViolations(page, "about the score sheet");
       });
     });
 

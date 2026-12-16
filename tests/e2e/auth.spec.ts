@@ -8,7 +8,7 @@ import { c } from "./helpers/copy.ts";
 import { expect, test } from "./helpers/fixtures.ts";
 import { ANA, CODE, HASH, PUBLISHABLE_KEY, STORAGE_KEY, type Call } from "./helpers/supabase.ts";
 import { fixmeWhileStub } from "./helpers/ui-state.ts";
-import { accountButton, button, emailField, openAccountSheet, passwordField } from "./helpers/ui.ts";
+import { accountButton, button, emailField, openAccountSheet, passwordField, SCORE_LABEL } from "./helpers/ui.ts";
 
 const NEW_PASSWORD = "a-long-enough-example-1"; // 23 characters, over the proposed minimum of 15
 const heading = (page: Page, key: string) => page.getByRole("heading", { name: c(key) });
@@ -16,7 +16,8 @@ const code = (page: Page) => page.getByLabel(c("auth.field.code"), { exact: true
 const verifyCalls = (calls: Call[]) => calls.filter((x) => x.path === "/auth/v1/verify").map((x) => JSON.parse(x.body!));
 const logoutScopes = (calls: Call[]) => calls.filter((x) => x.path === "/auth/v1/logout").map((x) => x.search);
 const stored = (page: Page) => page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY);
-const signedInStatus = (page: Page, email: string) => page.getByRole("status").filter({ hasText: c("auth.account.signedInAs", { email }) });
+// The shell's one polite live region (#announce, aria-live=polite, visually hidden): completed actions are announced there, not in a role=status.
+const announced = (page: Page) => page.locator("#announce");
 
 test.describe("sheet: sign in and create account", () => {
   test.beforeEach(() => fixmeWhileStub("index.html", "Remy"));
@@ -44,9 +45,15 @@ test.describe("sheet: sign in and create account", () => {
   test("AC-A5: Tab stays inside the sheet, Escape closes it, focus returns to Account", async ({ page }) => {
     await page.goto("/");
     await openAccountSheet(page);
+    // A modal <dialog> makes the page behind it inert: Tab walks the sheet and then leaves the page (to the browser's own UI, where
+    // document.activeElement is <body>). What must never happen is focus landing on a control of the page behind the sheet.
     for (let i = 0; i < 14; i++) {
       await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => !!document.activeElement?.closest("dialog"))).toBe(true);
+      const where = await page.evaluate(() => {
+        const a = document.activeElement;
+        return a === null || a === document.body ? "browser" : a.closest("dialog") ? "sheet" : `page: ${a.outerHTML.slice(0, 60)}`;
+      });
+      expect(["sheet", "browser"], `Tab ${i + 1} landed on ${where}`).toContain(where);
     }
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -59,7 +66,8 @@ test.describe("sheet: sign in and create account", () => {
     await emailField(page).fill(ANA.email);
     await passwordField(page).fill(ANA.password);
     await button(page, "auth.action.signIn").click();
-    await expect(signedInStatus(page, ANA.email)).toBeVisible();
+    await expect(announced(page)).toHaveText(c("auth.account.signedInAs", { email: ANA.email }));
+    await expect(page.getByRole("dialog")).toBeHidden(); // the sheet closes on success
     const token = supabase.calls.find((x) => x.path === "/auth/v1/token")!;
     expect(token.search).toBe("?grant_type=password");
     expect(token.headers.apikey).toBe(PUBLISHABLE_KEY);
@@ -144,7 +152,7 @@ test.describe("sheet: sign in and create account", () => {
     await button(page, "auth.action.signIn").click();
     await expect(page.getByRole("alert")).toContainText(c("auth.unavailable.title"));
     await button(page, "auth.close").click();
-    await expect(page.getByRole("main")).toContainText(/\b(Great|Good|Fair|Poor)\b/);
+    await expect(page.getByRole("main")).toContainText(SCORE_LABEL);
   });
 
   test("sign out sends scope local; sign out everywhere sends scope global; the stored session goes (the scope is written out, the default is global)", async ({ page, supabase }) => {
@@ -152,14 +160,14 @@ test.describe("sheet: sign in and create account", () => {
     await page.goto("/");
     await openAccountSheet(page);
     await button(page, "auth.action.signOut").click();
-    await expect(page.getByRole("status").filter({ hasText: c("auth.status.signedOut") })).toBeVisible();
+    await expect(announced(page)).toHaveText(c("auth.status.signedOut"));
     expect(logoutScopes(supabase.calls)).toEqual(["?scope=local"]);
     expect(await stored(page)).toBeNull();
     await supabase.signedIn(ANA);
     await page.goto("/");
     await openAccountSheet(page);
     await button(page, "auth.action.signOutEverywhere").click();
-    await expect(page.getByRole("status").filter({ hasText: c("auth.status.signedOut") })).toBeVisible();
+    await expect(announced(page)).toHaveText(c("auth.status.signedOut"));
     expect(logoutScopes(supabase.calls)).toEqual(["?scope=local", "?scope=global"]);
   });
 
@@ -265,8 +273,12 @@ test.describe("sheet: email codes (verifyOtp, no PKCE)", () => {
 
   test("Send again repeats the request and says so", async ({ page, supabase }) => {
     await checkEmail(page, "reset", ANA.email);
+    await expect(page.getByText(c("auth.checkEmail.resendWait", { seconds: "60" }))).toBeVisible(); // a 60 s cooldown (Supabase's own limit)
+    await expect(button(page, "auth.action.sendAgain")).toHaveAttribute("aria-disabled", "true");
+    await page.clock.runFor(61_000);
+    await expect(page.getByText(c("auth.checkEmail.resendReady")).first()).toBeVisible(); // the hint line and the live status both say it
     await button(page, "auth.action.sendAgain").click();
-    await expect(page.getByRole("status").filter({ hasText: c("auth.checkEmail.resent") })).toBeVisible();
+    await expect(page.getByText(c("auth.checkEmail.resent"))).toBeVisible();
     expect(supabase.calls.filter((x) => x.path === "/auth/v1/recover")).toHaveLength(2);
   });
 });
@@ -283,7 +295,7 @@ test.describe("/auth/confirm: every email link (verifyOtp behind a tap) and /aut
     await cont(page).click();
     await expect(heading(page, "auth.confirmed.title")).toBeFocused();
     await expect(page.getByText(c("auth.confirmed.linkBody"))).toBeVisible();
-    await expect(page.getByRole("link", { name: c("auth.action.signIn"), exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: c("auth.action.signIn"), exact: true })).toBeVisible(); // opens the form in place, so a button
     await expect(page.getByRole("link", { name: c("auth.action.backToForecast") })).toBeVisible();
     expect(verifyCalls(supabase.calls)).toEqual([{ token_hash: HASH.email, type: "email", gotrue_meta_security: {} }]);
     expect(supabase.calls.some((x) => x.path === "/auth/v1/token")).toBe(false); // no PKCE exchange
@@ -355,7 +367,7 @@ test.describe("/auth/confirm: every email link (verifyOtp behind a tap) and /aut
   test("AC-A10: a ?code= with no verifier here (another app or browser) shows Finish where you started, strips the code and makes no request", async ({ page, supabase }) => {
     await page.goto("/auth/callback?code=valid-code");
     await expect(heading(page, "auth.link.otherBrowser.title")).toBeFocused();
-    await expect(page.getByRole("link", { name: c("auth.action.signIn") })).toBeVisible();
+    await expect(page.getByRole("button", { name: c("auth.action.signIn"), exact: true })).toBeVisible();
     expect(page.url()).not.toContain("code=");
     expect(supabase.calls.filter((x) => x.path === "/auth/v1/token")).toEqual([]);
   });

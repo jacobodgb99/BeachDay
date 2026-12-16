@@ -70,14 +70,19 @@ test.describe("service worker", () => {
     expect(supabase.calls.length).toBeGreaterThan(0); // the requests really happened
   });
 
-  test("offline: the shell loads from the precache, and a page that was never cached gets the offline page, not the browser's error", async ({ page, context }) => {
+  test("offline: the shell and the info pages load from the precache, and a page that is network-only gets the offline page, not the browser's error", async ({ page, context }) => {
     await registerWorker(page);
     await goOffline(context);
     await page.reload();
     await expect(page).toHaveTitle(/Beach Day/);
+    // /how-it-works/, /resources/ and /guide/ are precached by the worker (public/sw.js INFO_PAGES), so they open offline.
     await page.goto("/guide/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page).not.toHaveTitle(/offline/i);
+    // /console/ is network only (never cached: it holds the session and the Approve button), so offline it gets /offline.html.
+    await page.goto("/console/");
     await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
-    await expect(page).toHaveTitle(/Offline/);
+    await expect(page).toHaveTitle(/offline/i);
   });
 });
 

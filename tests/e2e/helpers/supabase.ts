@@ -133,7 +133,10 @@ export async function installSupabase(context: BrowserContext, now: () => Date):
     }
     if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers: cors });
     if (url.pathname === "/auth/v1/authorize") {
-      return route.fulfill({ status: 302, headers: { location: `${url.searchParams.get("redirect_to")}?code=valid-code` } });
+      // Google would 302 back. A fulfilled 302 is followed by the browser without going through our Netlify emulation again (the rewrite
+      // of /auth/callback would be missed), so the mock answers with a page that navigates, which is a fresh, routed navigation.
+      const back = `${url.searchParams.get("redirect_to")}?code=valid-code`;
+      return route.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><title>Google</title><script>location.replace(${JSON.stringify(back)})</script>` });
     }
     if (url.pathname === "/rest/v1/profiles") {
       // The Data API under RLS: the caller sees only their own row. The id comes from the filter the client sent, checked against the bearer's sub.

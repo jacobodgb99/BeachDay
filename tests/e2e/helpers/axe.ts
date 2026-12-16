@@ -7,7 +7,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 export const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] as const;
 
-const describe = (v: { id: string; impact?: string | null; nodes: unknown[] }) => `${v.id} (${v.impact ?? "n/a"}): ${v.nodes.length} node(s)`;
+/** "rule (impact): n node(s): <first three targets>" so a failure says which elements, not only how many. */
+const describe = (v: { id: string; impact?: string | null; nodes: { target: unknown; failureSummary?: string }[] }) =>
+  `${v.id} (${v.impact ?? "n/a"}): ${v.nodes.length} node(s): ${v.nodes.slice(0, 3).map((n) => JSON.stringify(n.target)).join(", ")}${v.nodes[0]?.failureSummary ? ` | ${v.nodes[0].failureSummary.replace(/\s+/g, " ").slice(0, 200)}` : ""}`;
 
 export async function expectNoAxeViolations(page: Page, label: string, scope?: string): Promise<void> {
   // @axe-core/playwright resolves its own copy of playwright-core, whose Page type differs only in version: same object at runtime.

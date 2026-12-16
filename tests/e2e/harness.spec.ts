@@ -24,8 +24,12 @@ test.describe("harness: pages and Netlify emulation", () => {
     test(`${path} serves ${entry}`, async ({ page }) => {
       const response = await page.goto(path);
       expect(response?.status()).toBe(200);
-      await expect(page).toHaveTitle(titleOf(entry)!);
-      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path); // a rewrite keeps the address (and its query)
+      // The static <title> is only the first paint: each screen sets its own ("Resources · Beach Day"), so the brand is the stable part.
+      await expect(page).toHaveTitle(/Beach Day/);
+      expect(titleOf(entry)).toMatch(/Beach Day/);
+      // A rewrite keeps the address. The auth landing page then strips ?type= and ?token_hash= itself (a one-time link must not stay in history).
+      const want = path.startsWith("/auth/") ? path.split("?")[0]! : path;
+      expect(new URL(page.url()).pathname + (path.startsWith("/auth/") ? "" : new URL(page.url()).search)).toBe(want);
     });
   }
 
@@ -66,6 +70,7 @@ test.describe("harness: the guards bite", () => {
 });
 
 test.describe("harness: Open-Meteo mock", () => {
+  test.use({ beachId: null }); // a first run: the app itself asks Open-Meteo nothing, so `calls` holds only this test's requests
   test("forecast and marine answer, a comma list gives an array, a failure is HTTP 503", async ({ page, openMeteo }) => {
     await page.goto("/");
     const get = (u: string) => page.evaluate(async (url) => { const r = await fetch(url); return { status: r.status, body: await r.json() }; }, u);

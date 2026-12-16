@@ -45,7 +45,8 @@ for (const p of PAGES) {
         await page.waitForLoadState("networkidle");
         let o = await overflowX(page);
         expect(o.scroll, `scrollWidth ${o.scroll} > ${o.width}`).toBeLessThanOrEqual(o.width);
-        await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+        // CSP style-src 'self' forbids an injected <style>; setting the property through the CSSOM is allowed and is what a larger browser font does.
+        await page.evaluate(() => document.documentElement.style.setProperty("font-size", "200%", "important"));
         o = await overflowX(page);
         expect(o.scroll, `at 200 % text: scrollWidth ${o.scroll} > ${o.width}`).toBeLessThanOrEqual(o.width);
       });
