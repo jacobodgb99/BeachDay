@@ -118,6 +118,18 @@ export async function changedPaths(cfg: GhConfig, base: string, head: string): P
 }
 
 /**
+ * Review F-02: commits on main since `sinceIso` (GET /commits?sha=main&since=…). Every push to main is a production deploy
+ * (15 credits, D-004), including plain git pushes the console's ledger never sees. Counting commits rather than pushes, and
+ * docs-only commits that skip the build, over-counts: the safe error. 100 or more simply means "far too many".
+ * Throws on any failure; the caller treats that as an unknown estimate (refuse).
+ */
+export async function countMainCommitsSince(cfg: GhConfig, sinceIso: string): Promise<number> {
+  const list = await gh<unknown>(cfg, "GET", `/commits?sha=main&since=${encodeURIComponent(sinceIso)}&per_page=100`);
+  if (!Array.isArray(list)) throw new GitHubError(502, "unexpected commits shape");
+  return list.length;
+}
+
+/**
  * After an ambiguous failure (timeout, 5xx on the ref update), the commit may have landed anyway. Look at main's
  * latest commits for our `Proposal: <id>` line (console rules §2.1) before calling the proposal `failed`.
  */

@@ -19,7 +19,7 @@ import { createGuard } from "./_lib/auth.ts";
 import { audit, readWithEtag, store } from "./_lib/blobs.ts";
 import { creditEstimate, MIN_CREDITS, recordCommit } from "./_lib/credits.ts";
 import { deps } from "./_lib/deps.ts";
-import { commitProposal, findCommitForProposal, ghConfig, GitHubError, PathConflictError, StaleError, type CommitFile, type GhConfig } from "./_lib/github.ts";
+import { commitProposal, countMainCommitsSince, findCommitForProposal, ghConfig, GitHubError, PathConflictError, StaleError, type CommitFile, type GhConfig } from "./_lib/github.ts";
 import { apiError, json, log, readJsonObject } from "./_lib/http.ts";
 import { diffHash, diffHashMatches, PROPOSAL_ID, publicProposal, revalidate, type StoredProposal } from "./_lib/proposals.ts";
 import { hit, LIMITS } from "./_lib/ratelimit.ts";
@@ -80,8 +80,9 @@ async function approve(req: Request, id: string, deployContext: string): Promise
   }
   if (!(await hit("approve", caller.userId, LIMITS.approvePer5Min))) return refuse("rate_limited");
 
-  // #8 credits. Unknown (null) counts as too low: fail closed (D-004).
-  const credits = await creditEstimate();
+  // #8 credits. Unknown (null) counts as too low: fail closed (D-004). Deploys since the baseline include every commit on
+  // main, git pushes too (review F-02): one read with the token this route already holds, no write.
+  const credits = await creditEstimate((since) => countMainCommitsSince(gh, since));
   if (credits === null || !(credits >= MIN_CREDITS)) return refuse("credit_budget_low", { credits });
 
   // #9 strong read; keep the ETag for the claim. Nothing is written before the claim.

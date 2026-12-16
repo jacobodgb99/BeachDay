@@ -3,15 +3,16 @@
 // Order under test: env guard → request guard (405, x-job-mac, URL credentials, Sec-Fetch-Site/Origin, bearer)
 // → (approve: production, kill switch) → token → role. Early refusals make zero Supabase, GitHub and Claude calls.
 import { readdirSync } from "node:fs";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Context } from "@netlify/functions";
 import agents from "../../../netlify/functions/agents.mts";
 import budget from "../../../netlify/functions/budget.mts";
 import chat from "../../../netlify/functions/chat.mts";
 import jobs from "../../../netlify/functions/jobs.mts";
 import proposals from "../../../netlify/functions/proposals.mts";
+import { log, redact } from "../../../netlify/functions/_lib/http.ts";
 import { unsignedToken, hs256Token, defaultClaims, TEST_ISSUER } from "../../helpers/supabase-test-tokens.ts";
-import { body, ctx, leadToken, request, rig, startBlobs, stopBlobs, userToken, type Rig } from "./harness.ts";
+import { body, ctx, leadToken, request, rig, SITE, startBlobs, stopBlobs, userToken, type Rig } from "./harness.ts";
 
 type Handler = (req: Request, context: Context) => Promise<Response>;
 interface Route {
@@ -76,9 +77,31 @@ describe.each(ROUTES)("$name", (route) => {
     await expectRefusal(await call(route, { token: await leadToken(r) }), 500, "misconfigured");
   });
 
-  it("OPTIONS → 405, no CORS headers", async () => {
+  it("AUTH-API-21/23: OPTIONS (a CORS preflight too) → 405, no Access-Control-Allow-* headers, zero outbound calls", async () => {
     r = await rig();
     await expectRefusal(await route.handler(request(route.path, { method: "OPTIONS" }), ctx(route.params)), 405, "method_not_allowed");
+    const preflight = request(route.path, { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "POST", "access-control-request-headers": "authorization" } });
+    await expectRefusal(await route.handler(preflight, ctx(route.params)), 405, "method_not_allowed");
+    expect(r.outbound()).toEqual({ claude: 0, github: 0, supabase: 0 });
+  });
+
+  it("AUTH-API-20: an old password-gate cookie (bd_session, __Host-session) and no bearer → 401 no_token; the cookie is ignored", async () => {
+    r = await rig();
+    for (const cookie of ["bd_session=abc.def", "__Host-session=abc", `sb-access-token=${await leadToken(r)}`]) {
+      const res = await call(route, { headers: { cookie } });
+      expect(res.headers.get("set-cookie")).toBeNull();
+      await expectRefusal(res, 401, "no_token");
+    }
+    expect(r.outbound().supabase).toBe(0);
+  });
+
+  it("AUTH-API-23: a credential in the query (access_token, refresh_token, token, jwt, apikey, code, token_hash) → 400, zero outbound calls", async () => {
+    r = await rig();
+    for (const name of ["access_token", "refresh_token", "token", "jwt", "apikey", "code", "token_hash"]) {
+      const path = `${route.path}${route.path.includes("?") ? "&" : "?"}${name}=abc`;
+      await expectRefusal(await call(route, { token: await leadToken(r) }, path), 400, "credentials_in_url");
+    }
+    expect(r.outbound()).toEqual({ claude: 0, github: 0, supabase: 0 });
   });
 
   it("x-job-mac on a browser route → 403 job_mac_not_accepted, before the token", async () => {
@@ -142,9 +165,12 @@ describe.each(ROUTES)("$name", (route) => {
     await expectRefusal(await call(route, { token: await leadToken(r) }), 503, "auth_unavailable");
   });
 
-  it("super_admin passes the guard (the route answers; no guard code)", async () => {
+  it("super_admin passes the guard (the route answers; no guard code); AUTH-API-21: no-store, no CORS, no cookie on success too", async () => {
     r = await rig();
-    const res = await call(route, { token: await leadToken(r) });
+    const res = await call(route, { token: await leadToken(r), headers: { origin: SITE } });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect([...res.headers.keys()].some((k) => k.startsWith("access-control-"))).toBe(false);
+    expect(res.headers.get("set-cookie")).toBeNull();
     const guardCodes = ["no_token", "invalid_token", "not_super_admin", "auth_unavailable", "misconfigured", "cross_site", "job_mac_not_accepted", "credentials_in_url", "method_not_allowed", "reauth_required", "not_production", "commits_disabled"];
     const text = await res.text();
     const code = res.headers.get("content-type")?.includes("json") ? (JSON.parse(text) as { error?: string }).error : undefined;
@@ -194,4 +220,45 @@ describe.each(ROUTES.filter((x) => x.approve))("Approve-level gate order (#1–#
     await expectRefusal(await call(approve, { token: await leadToken(r) }), 503, "auth_unavailable");
     expect(r.outbound().github).toBe(0);
   });
+});
+
+it("AUTH-API-22: GET /api/agents as a signed-in user → 403 whose body names no agent, prompt or role", async () => {
+  r = await rig();
+  const res = await agents(request("/api/agents", { token: await userToken(r) }), ctx());
+  const text = await res.text();
+  expect(res.status).toBe(403);
+  expect(JSON.parse(text)).toEqual({ error: "not_super_admin" });
+  for (const leak of ["orchestrator", "agent-console-engineer", "Otto", "Morgan", "Personality", "claude-", "role", "user"]) {
+    expect(text).not.toContain(leak);
+  }
+  expect(r.outbound().claude + r.outbound().github).toBe(0);
+});
+
+it("AUTH-LOG-01: the logger redacts authorization, apikey, cookie and any JWT- or secret-shaped string, at any depth", () => {
+  const jwt = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImsxIn0.eyJzdWIiOiIxMTExMTExMS0xMTExIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ";
+  const entry = {
+    route: "chat", status: 401,
+    headers: { authorization: `Bearer ${jwt}`, apikey: "sb_publishable_abc", cookie: "bd_session=x", "set-cookie": "a=b", "x-job-mac": "A".repeat(43) },
+    Authorization: "Bearer x", APIKEY: "y",
+    note: `upstream said ${jwt} and sk-ant-api03-XYZ and github_pat_11ABC and ghp_DEF and sb_secret_GHI`,
+    nested: [{ deeper: { token: "t", password: "p", text: `prefix ${jwt}` } }],
+  };
+  const out = JSON.stringify(redact(entry));
+  for (const leak of [jwt, "eyJhbGci", "sb_publishable_abc", "bd_session", "a=b", "A".repeat(43), "sk-ant-api03-XYZ", "github_pat_11ABC", "ghp_DEF", "sb_secret_GHI", "Bearer x", '"y"', '"p"']) {
+    expect(out, leak.slice(0, 16)).not.toContain(leak);
+  }
+  expect(out).toContain('"route":"chat"');
+  expect(out).toContain('"status":401');
+
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+  try {
+    log(entry);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).not.toContain(jwt);
+  expect(lines[0]).not.toContain("sb_secret_GHI");
+  expect(() => JSON.parse(lines[0]!)).not.toThrow();                   // one structured JSON line
 });

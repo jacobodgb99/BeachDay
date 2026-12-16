@@ -105,7 +105,10 @@ export default async (req: Request, context: Context): Promise<Response> => {
   await casUpdate<RecentJobs>(store("jobs"), recentKey(caller.userId), (cur) =>
     ({ jobs: [{ id: jobId, agentId: agent.summary.id }, ...(cur?.jobs ?? [])].slice(0, 50) }));
 
-  const invoked = await invokeRun(new URL("/api/agent-run", req.url).toString(), jobId, identity.mac);
+  // Review F-04: the MAC goes only to our own site, from Netlify's URL variable, never to the host the request names.
+  const target = agentRunUrl();
+  if (!target) log({ route: "jobs", status: 500, code: "misconfigured", problems: ["URL"] });
+  const invoked = target !== null && (await invokeRun(target, jobId, identity.mac));
   if (!invoked) {
     await store("jobs").setJSON(jobKey(jobId), { ...record, state: "failed", error: "agent_failed", updatedAt: new Date(deps().now()).toISOString() });
     await releaseActiveSlot(caller.userId, jobId);
@@ -114,6 +117,25 @@ export default async (req: Request, context: Context): Promise<Response> => {
   const res: JobCreated = { jobId };
   return json(202, res);
 };
+
+/**
+ * The agent-run address, built from Netlify's read-only `URL` (the site's main address; with DEPLOY_URL absent at runtime,
+ * per docs.netlify.com/build/functions/environment-variables, it is the one URL a Function can rely on). https only, except
+ * http on localhost for `netlify dev`. Null when missing or malformed: the job fails closed and no MAC leaves the Function.
+ */
+function agentRunUrl(): string | null {
+  const raw = deps().env().URL;
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  const local = u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1");
+  if ((u.protocol !== "https:" && !local) || u.username || u.password) return null;
+  return new URL("/api/agent-run", u.origin).toString();
+}
 
 /** Starts the background Function with only the job id; the MAC travels in a header (payload limit 256 KB). */
 async function invokeRun(url: string, jobId: string, mac: string): Promise<boolean> {

@@ -1,8 +1,9 @@
 // Approve end to end against an in-memory GitHub Git Data API (doc 04 §4, console rules §1, doc 05 AUTH-APR).
 // Proposal made by a real job run (agent-run + scripted Claude), then POST /api/proposals/{id}/approve:
 // one atomic fast-forward commit on main, staleness → proposal_stale, double approve commits once,
-// refusals at #8–#11 write nothing and leave the proposal pending, no GitHub call before the claim.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+// refusals at #8–#11 write nothing and leave the proposal pending. Before the claim GitHub sees exactly one READ: #8 counts
+// the commits on main since the credit baseline (review F-02). Nothing else, and never a write.
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import budget from "../../../netlify/functions/budget.mts";
 import proposals from "../../../netlify/functions/proposals.mts";
 import { store } from "../../../netlify/functions/_lib/blobs.ts";
@@ -24,6 +25,10 @@ const approve = async (id: string, hash: string) =>
   proposals(request(`/api/proposals/${id}/approve`, { method: "POST", token: await leadToken(r), body: { diffHash: hash } }), ctx({ id, action: "approve" }));
 /** GitHub calls made after the job (the job itself only reads). */
 const writesAndApproveReads = (from: number) => r.gh.state.log.slice(from);
+/** The one read #8 makes (F-02): commits on main since the baseline. */
+const isCreditRead = (line: string) => line.startsWith("GET /commits?sha=main&since=");
+/** Every GitHub call after `from` except #8's credit read: must be empty for refusals before the claim. */
+const beyondCreditRead = (from: number) => writesAndApproveReads(from).filter((l) => !isCreditRead(l));
 
 async function ready() {
   r = await rig({ script: SCRIPT() });
@@ -68,7 +73,9 @@ describe("POST /api/proposals/{id}/approve", () => {
     expect(commit.message).not.toMatch(/\[skip/);
     expect(r.gh.files()["src/ui/strings.ts"]).toBe(NEW_SAFETY);
     expect(r.gh.files()["README.md"]).toBe("# Beach Day\n");
-    expect(writesAndApproveReads(ghBefore)).toEqual([
+    expect(writesAndApproveReads(ghBefore).filter(isCreditRead)).toHaveLength(1);
+    expect(isCreditRead(writesAndApproveReads(ghBefore)[0]!)).toBe(true);           // #8 comes first
+    expect(beyondCreditRead(ghBefore)).toEqual([
       "GET /git/ref/heads/main", "GET /git/commits/" + r.gh.c0, `GET /git/trees/${r.gh.commits.get(r.gh.c0)!.tree}?recursive=1`, "POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/main",
     ]);
     expect(r.gh.state.maxInFlight).toBe(1);                                          // serial
@@ -138,7 +145,7 @@ describe("POST /api/proposals/{id}/approve", () => {
       expect(await body(res)).toEqual({ error: "proposal_changed" });
     }
     expect((await getProposal(id)).status).toBe("pending");
-    expect(writesAndApproveReads(ghBefore)).toEqual([]);
+    expect(beyondCreditRead(ghBefore)).toEqual([]);
   });
 
   it("#11: a proposal tampered with in Blobs (denied path, valid hash) → 422 proposal_invalid, stays pending, no GitHub call", async () => {
@@ -158,7 +165,7 @@ describe("POST /api/proposals/{id}/approve", () => {
     await s.setJSON(id, secret);
     expect((await approve(id, diffHash(secret))).status).toBe(422);
     expect((await getProposal(id)).status).toBe("pending");
-    expect(writesAndApproveReads(ghBefore)).toEqual([]);
+    expect(beyondCreditRead(ghBefore)).toEqual([]);
   });
 
   it("defence in depth: a path that is an existing folder, or sits under an existing file, → 422 proposal_invalid, no tree written", async () => {
@@ -244,5 +251,131 @@ describe("POST /api/proposals/{id}/approve", () => {
     r.env.GITHUB_TOKEN = undefined;
     expect((await approve(id, hash)).status).toBe(500);
     expect((await getProposal(id)).status).toBe("pending");
+  });
+  // ─── Review F-02: deploys from plain git pushes count against the credit budget ───
+
+  it("F-02: two git pushes after the baseline → estimate − 30 at #8, so 255 used is refused (ledger alone would say 45)", async () => {
+    const { id, hash, ghBefore } = await ready();
+    r.gh.push({ "docs/before.md": "before the baseline\n" });    // before the baseline: already in the lead's number
+    r.clock.ms += 1000;
+    expect((await setCreditsUsed(255)).estimateLeft).toBe(45);    // GET/POST /api/budget hold no GitHub token: ledger only
+    r.clock.ms += 1000;
+    r.gh.push({ "docs/a.md": "a\n" });
+    r.gh.push({ "docs/b.md": "b\n" });
+    const res = await approve(id, hash);
+    expect(res.status).toBe(409);
+    expect(await body(res)).toEqual({ error: "credit_budget_low" });   // 300 − 255 − 2 × 15 = 15 < 30
+    expect(writesAndApproveReads(ghBefore).filter(isCreditRead)).toHaveLength(1);
+    expect(beyondCreditRead(ghBefore)).toEqual([]);
+    expect((await getProposal(id)).status).toBe("pending");
+  });
+
+  it("F-02: with room left, the same two pushes still approve; a console commit is never counted twice", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(200);
+    r.clock.ms += 1000;
+    r.gh.push({ "docs/a.md": "a\n" });
+    r.gh.push({ "docs/b.md": "b\n" });
+    expect((await approve(id, hash)).status).toBe(200);              // 300 − 200 − 30 = 70
+    const { creditEstimate } = await import("../../../netlify/functions/_lib/credits.ts");
+    const { countMainCommitsSince, ghConfig } = await import("../../../netlify/functions/_lib/github.ts");
+    const gh = ghConfig("test-pat")!;
+    expect(await creditEstimate((since) => countMainCommitsSince(gh, since))).toBe(300 - 200 - 3 * 15);  // 2 pushes + 1 console commit
+  });
+
+  it("F-02: the commit count fails → unknown → 409 credit_budget_low, nothing written", async () => {
+    const { id, hash, ghBefore } = await ready();
+    await setCreditsUsed(0);
+    r.gh.state.failCommitList = true;
+    const res = await approve(id, hash);
+    expect(res.status).toBe(409);
+    expect(await body(res)).toEqual({ error: "credit_budget_low" });
+    expect(beyondCreditRead(ghBefore)).toEqual([]);
+    expect((await getProposal(id)).status).toBe("pending");
+  });
+
+  // ─── AUTH-APR-07: below 30, and every unknown form, fails closed; exactly 30 passes #8 ───
+
+  it("AUTH-APR-07: estimate 29 → 409; exactly 30 → passes #8 and commits", async () => {
+    const { id, hash } = await ready();
+    expect((await setCreditsUsed(271)).estimateLeft).toBe(29);
+    expect(await body(await approve(id, hash))).toEqual({ error: "credit_budget_low" });
+    expect((await setCreditsUsed(270)).estimateLeft).toBe(30);
+    expect((await approve(id, hash)).status).toBe(200);
+  });
+
+  it("AUTH-APR-07: an unknown estimate (baseline missing, null, NaN-like, a string, a fraction, a future date) → 409 credit_budget_low, zero GitHub calls", async () => {
+    const { id, hash, ghBefore } = await ready();
+    const counters = store("counters");
+    const at = new Date(r.clock.ms).toISOString();
+    const bad: unknown[] = [
+      null,
+      { creditsUsed: null, setAt: at, setBy: "x" },
+      { creditsUsed: "10", setAt: at, setBy: "x" },
+      { creditsUsed: 1.5, setAt: at, setBy: "x" },
+      { setAt: at, setBy: "x" },
+      { creditsUsed: 10, setAt: "not a date", setBy: "x" },
+      { creditsUsed: 10, setAt: new Date(r.clock.ms + 86_400_000).toISOString(), setBy: "x" },
+    ];
+    for (const value of bad) {
+      if (value === null) await counters.delete("credits/baseline");
+      else await counters.setJSON("credits/baseline", value);
+      r.clock.ms += 300_000;                                   // stay under the app limit of 5 approves per 5 min
+      const res = await approve(id, hash);
+      expect(res.status, JSON.stringify(value)).toBe(409);
+      expect(await body(res)).toEqual({ error: "credit_budget_low" });
+    }
+    expect(writesAndApproveReads(ghBefore)).toEqual([]);          // unknown never even asks GitHub
+    expect((await getProposal(id)).status).toBe("pending");
+  });
+
+  // ─── AUTH-APR-13: upstream text and tokens never reach the response or the logs ───
+
+  it("AUTH-APR-13: a GitHub error after the claim → body exactly {error: commit_failed}; no upstream text, token or PAT in body or logs", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const token = await leadToken(r);
+    r.gh.state.failMessage = "Upstream boom: Bad credentials for ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    r.gh.state.failNext.set("POST /git/trees", 500);
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    try {
+      const res = await proposals(request(`/api/proposals/${id}/approve`, { method: "POST", token, body: { diffHash: hash } }), ctx({ id, action: "approve" }));
+      expect(res.status).toBe(502);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: "commit_failed" });
+      for (const bad of ["Upstream boom", "ghp_", "Bad credentials", "test-pat", token]) {
+        expect(text).not.toContain(bad);
+        expect(lines.join("\n"), bad.slice(0, 20)).not.toContain(bad);
+      }
+      expect(lines.length).toBeGreaterThan(0);                  // it did log, by code
+    } finally {
+      spy.mockRestore();
+      errSpy.mockRestore();
+    }
+  });
+
+  it("AUTH-APR-13: the Auth server errors at #7 → 503 auth_unavailable; its text and the token appear nowhere", async () => {
+    const { id, hash } = await ready();
+    await setCreditsUsed(0);
+    const token = await leadToken(r);
+    r.sb.modes.user = 500;
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(" ")); });
+    try {
+      const res = await proposals(request(`/api/proposals/${id}/approve`, { method: "POST", token, body: { diffHash: hash } }), ctx({ id, action: "approve" }));
+      expect(res.status).toBe(503);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: "auth_unavailable" });
+      for (const bad of ["fake_error", token, token.split(".")[1]!]) {
+        expect(text).not.toContain(bad);
+        expect(lines.join("\n")).not.toContain(bad);
+      }
+    } finally {
+      spy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 });

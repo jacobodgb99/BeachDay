@@ -33,6 +33,7 @@ export function baseEnv(): Record<string, string | undefined> {
     GITHUB_REPO: "r",
     JOB_HMAC_KEY: HMAC_KEY,
     CONSOLE_COMMITS_ENABLED: "true",
+    URL: SITE,                         // Netlify's read-only site address: the only base for the agent-run call (F-04)
   };
 }
 
@@ -99,12 +100,15 @@ export async function startFakeClaude(script: ScriptedTurn[]): Promise<FakeClaud
 
 const sha1 = (s: string) => createHash("sha1").update(s).digest("hex");
 
-export function fakeGitHub(initial: Record<string, string>) {
+type FakeCommit = { tree: string; parents: string[]; message: string; at: number };
+
+/** `now` dates new commits (the rig's clock); the initial commit is dated 0, before any baseline. */
+export function fakeGitHub(initial: Record<string, string>, now: () => number = () => Date.now()) {
   const trees = new Map<string, Record<string, string>>();
-  const commits = new Map<string, { tree: string; parents: string[]; message: string }>();
+  const commits = new Map<string, FakeCommit>();
   const t0 = sha1(JSON.stringify(initial)); trees.set(t0, { ...initial });
-  const c0 = sha1("c0" + t0); commits.set(c0, { tree: t0, parents: [], message: "init" });
-  const state = { main: c0, inFlight: 0, maxInFlight: 0, log: [] as string[], tokens: [] as string[], failNext: new Map<string, number>(), patchLandsThenFails: false, treeTruncated: false };
+  const c0 = sha1("c0" + t0); commits.set(c0, { tree: t0, parents: [], message: "init", at: 0 });
+  const state = { main: c0, inFlight: 0, maxInFlight: 0, log: [] as string[], tokens: [] as string[], failNext: new Map<string, number>(), patchLandsThenFails: false, treeTruncated: false, failCommitList: false, failMessage: "fake failure" };
   const isAncestor = (anc: string, of: string): boolean => of === anc || (commits.get(of)?.parents ?? []).some((p) => isAncestor(anc, p));
   const files = (commit = state.main) => trees.get(commits.get(commit)!.tree)!;
   const treeOf = (shaOrCommit: string) => trees.get(shaOrCommit) ?? trees.get(commits.get(shaOrCommit)?.tree ?? "");
@@ -119,7 +123,7 @@ export function fakeGitHub(initial: Record<string, string>) {
     if (!/^Bearer test-(read-)?pat$/.test(req.headers.get("authorization") ?? "")) return json(401, { message: "Bad credentials" });
     const writing = req.method !== "GET";
     if (writing && req.headers.get("authorization") !== "Bearer test-pat") return json(403, { message: "Resource not accessible by personal access token" });
-    for (const [prefix, status] of state.failNext) if (key.startsWith(prefix)) { state.failNext.delete(prefix); return json(status, { message: "fake failure" }); }
+    for (const [prefix, status] of state.failNext) if (key.startsWith(prefix)) { state.failNext.delete(prefix); return json(status, { message: state.failMessage }); }
     const body = writing ? await req.json() as any : {};
 
     if (key === "GET /git/ref/heads/main") return json(200, { ref: "refs/heads/main", object: { sha: state.main, type: "commit" } });
@@ -138,6 +142,10 @@ export function fakeGitHub(initial: Record<string, string>) {
       const p = decodeURIComponent(path.slice("/contents/".length));
       const t = treeOf(url.searchParams.get("ref") ?? state.main);
       const content = t?.[p];
+      // A folder: the Contents API answers an array of entries (review F-03 treats it as "exists").
+      if (content === undefined && t && Object.keys(t).some((k) => k.startsWith(`${p}/`))) {
+        return json(200, Object.keys(t).filter((k) => k.startsWith(`${p}/`)).map((k) => ({ type: k.slice(p.length + 1).includes("/") ? "dir" : "file", path: k })));
+      }
       return content === undefined ? json(404, { message: "Not Found" })
         : json(200, { type: "file", encoding: "base64", content: Buffer.from(content).toString("base64"), size: Buffer.byteLength(content), path: p });
     }
@@ -149,8 +157,16 @@ export function fakeGitHub(initial: Record<string, string>) {
       return json(200, { status: base === head ? "identical" : "ahead", files: changed });
     }
     if (key === "GET /commits") {
+      if (state.failCommitList) return json(503, { message: "fake outage" });
+      const since = url.searchParams.get("since");
+      const sinceMs = since === null ? -Infinity : Date.parse(since);
+      const cap = Number(url.searchParams.get("per_page") ?? 30);
       const out = []; let c: string | undefined = state.main;
-      while (c && out.length < 30) { const x: { tree: string; parents: string[]; message: string } = commits.get(c)!; out.push({ sha: c, commit: { message: x.message } }); c = x.parents[0]; }
+      while (c && out.length < cap) {
+        const x: FakeCommit = commits.get(c)!;
+        if (x.at < sinceMs) break;                     // newest first: everything after this is older
+        out.push({ sha: c, commit: { message: x.message, committer: { date: new Date(x.at).toISOString() } } }); c = x.parents[0];
+      }
       return json(200, out);
     }
     if (key === "POST /git/trees") {
@@ -160,7 +176,7 @@ export function fakeGitHub(initial: Record<string, string>) {
       const s = sha1(JSON.stringify(next)); trees.set(s, next); return json(201, { sha: s });
     }
     if (key === "POST /git/commits") {
-      const s = sha1(JSON.stringify(body) + Math.random()); commits.set(s, { tree: body.tree, parents: body.parents, message: body.message });
+      const s = sha1(JSON.stringify(body) + Math.random()); commits.set(s, { tree: body.tree, parents: body.parents, message: body.message, at: now() });
       return json(201, { sha: s });
     }
     if (key === "PATCH /git/refs/heads/main") {
@@ -181,13 +197,13 @@ export function fakeGitHub(initial: Record<string, string>) {
   /** A human pushes to main (for staleness tests). */
   const push = (changes: Record<string, string>) => {
     const t = { ...files(), ...changes }; const ts = sha1(JSON.stringify(t) + Math.random()); trees.set(ts, t);
-    const cs = sha1(ts); commits.set(cs, { tree: ts, parents: [state.main], message: "human" }); state.main = cs; return cs;
+    const cs = sha1(ts); commits.set(cs, { tree: ts, parents: [state.main], message: "human", at: now() }); state.main = cs; return cs;
   };
   /** Console commits (message carries "Approved-via") reachable from main: what actually landed. */
   const consoleCommits = () => {
-    const out: [string, { tree: string; parents: string[]; message: string }][] = [];
+    const out: [string, FakeCommit][] = [];
     for (let c: string | undefined = state.main; c; c = commits.get(c)?.parents[0]) {
-      const x: { tree: string; parents: string[]; message: string } = commits.get(c)!;
+      const x: FakeCommit = commits.get(c)!;
       if (x.message.includes("Approved-via: Beach Day Agent Console")) out.unshift([c, x]);
     }
     return out;
@@ -234,10 +250,10 @@ export async function rig(opts: { script?: ScriptedTurn[]; repo?: Record<string,
   if (!blobs) throw new Error("call startBlobs() in beforeAll");
   const signer = await createTestSigner();
   const sb = fakeSupabase({ signer, profiles: opts.profiles ?? { [LEAD_ID]: "super_admin", [USER_ID]: "user" } });
-  const gh = fakeGitHub(opts.repo ?? { "README.md": "# Beach Day\n", "src/ui/strings.ts": 'export const SAFETY = "Obey flags.";\n' });
+  const clock = { ms: TEST_NOW_S * 1000 };
+  const gh = fakeGitHub(opts.repo ?? { "README.md": "# Beach Day\n", "src/ui/strings.ts": 'export const SAFETY = "Obey flags.";\n' }, () => clock.ms);
   const claude = await startFakeClaude(opts.script ?? []);
   const env = baseEnv();
-  const clock = { ms: TEST_NOW_S * 1000 };
   const invocations: Rig["invocations"] = [];
   const verify = createVerifier({ env, fetch: sb.fetch, jwks: signer.keySet, now: () => clock.ms / 1000, log: () => undefined });
   const site = `site-${process.pid}-${++siteCounter}`;
