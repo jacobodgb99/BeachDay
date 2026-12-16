@@ -294,6 +294,20 @@ A static page with no scripts that need the network. Strings: `offline.title` ("
 - **AC-F14** Every key used by the forecast UI exists in `src/copy/en.json`; the copy lint exits 0.
 - **AC-F15** The footer on every page links to `/how-it-works/`, `/resources/` and `/guide/` and shows "Weather data by Open-Meteo.com".
 
+## 13a. Build decisions, wave 3 (2026-12-16; they override sections 2, 3, 5 and 9 where they differ)
+
+The lead's decisions, as Remy built them, reviewed against this doc:
+
+| Section | Designed in wave 2 | Built and accepted |
+|---|---|---|
+| 2, 5 | Three tabs (Today, Days, Beaches), day detail sheet | **One scroll**: score card, reasons, "Next 5 days" strip of day chips, safety block, hourly details. Tapping a chip changes the card above it. No tab bar, no day detail sheet. Keys `tab.*`, `day.prev`, `day.next`, `day.seeToday`, `beach.change.a11y` and `beach.pick.selected.a11y` are unused for now. |
+| 2, 3 | Beach picker sheet and inline picker | **A native `<select>`** (grouped by county) in a card at the top, always visible. First run shows it with a short invitation; the select takes focus. Native control, so the platform sheet comes free. |
+| 5 | Previous and Next day buttons in a sheet | **Earlier days and Later days** buttons beside the strip heading (`days.earlier`, `days.later`) scroll the strip; each chip is also a button, so no swipe is required (2.5.7). |
+| 9 | Toast above the tab bar | **In-flow banner** at the top of `<main>` inside a `role="status"` slot: Reload and Later, never focus-stealing, held on `/auth/*` by Pip's code. Still to design: hold it while an Account form is busy (the Account sheet is not in the hold list yet). |
+
+Kept as designed: status line, stale chip, error and offline cards, About sheet, install card, safety block, footer.
+Review notes for Remy (owner) are in the wave 3 report: hard-coded strings, the duplicate offline wording, and the picker card pushing the verdict down.
+
 ## 14. Open items
 
 - **Isobel:** `ScoreResult.reasons` is structured, so wording lives here (agreed with Ellis's types). Confirmed from `score.ts`: `marine_far.value` is `distanceKm`, `marine_far` shows with the data, `marine_missing` also fires when marine is on but empty. Still to confirm: `TimeWindow.end` is the last hour (section 4.1 adds one hour). Note `FAR_MARINE_KM` is 10 in code while the far cell is often 16 to 21 km out; the copy shows the real distance.
