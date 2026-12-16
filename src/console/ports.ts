@@ -1,11 +1,6 @@
-// THE ONE PLACE the console imports pieces other owners are still building. When Remy's mountable sign-in view
-// (src/ui/auth/**) lands, change the sign-in lines below and nothing else.
-//   - Shell: Remy's src/ui/shell.ts (mountShell).
-//   - Auth: Juno's src/auth/index.ts, loaded lazily (auth.md §7: the forecast never waits for Supabase).
-//   - Sign-in view: PLACEHOLDER ./signin-placeholder.ts until Remy's view exists.
+// THE ONE PLACE the console imports pieces other owners build (review F-01: every module here is deny-listed).
+//   - Shell: Remy's src/ui/shell.ts (mountShell). The console passes no onAccount, so the Account sheet stays out of this graph.
+//   - Sign-in view and the lazy auth loader: Remy's src/ui/auth/view.ts (mountAuthView, loadAuth). The loader is shared with the
+//     view, so the page and the sign-in forms use one Supabase client (Juno's src/auth/index.ts, loaded lazily: auth.md §7).
 export { mountShell, type Shell } from "../ui/shell.ts";
-
-export type AuthModule = typeof import("../auth/index.ts");
-export const loadAuth = (): Promise<AuthModule> => import("../auth/index.ts");
-
-export { mountSignInView, type SignInView, type SignInViewOptions } from "./signin-placeholder.ts";
+export { loadAuth, mountAuthView, type AuthModule, type AuthViewHandle, type AuthViewOptions } from "../ui/auth/view.ts";

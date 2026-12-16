@@ -69,21 +69,66 @@ export function writeStore(key: string, value: string | null): void {
   }
 }
 
-function isForecastShape(v: unknown): v is BeachForecast {
-  if (typeof v !== "object" || v === null) return false;
-  const f = v as Record<string, unknown>;
-  return typeof f["beachId"] === "string" && typeof f["fetchedAt"] === "string" && Array.isArray(f["days"]) && typeof f["marine"] === "object";
+/** The stored shape changes whenever BeachForecast does: bump this and every older (or unversioned) cache entry is dropped. */
+export const CACHE_VERSION = 2;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v);
+const isNumOrNull = (v: unknown): boolean => v === null || isNum(v);
+
+function isHourShape(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  return typeof v["time"] === "string" && v["time"].length >= 13
+    && ["tempF", "feelsF", "precipProb", "precipIn", "code", "cloud", "windMph", "gustMph", "windDirDeg", "uv"].every((k) => isNum(v[k]))
+    && (v["isDay"] === 0 || v["isDay"] === 1)
+    && ["waveFt", "swellFt", "wavePeriodS", "waterF"].every((k) => isNumOrNull(v[k]));
+}
+
+function isDayShape(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  return typeof v["date"] === "string" && typeof v["sunrise"] === "string" && typeof v["sunset"] === "string"
+    && ["uvMax", "tempMaxF", "precipProbMax", "code"].every((k) => isNumOrNull(v[k]))
+    && Array.isArray(v["hours"]) && v["hours"].every(isHourShape);
+}
+
+/** A stored forecast must look exactly like a BeachForecast, so buildModel and the score code can trust it. */
+export function isForecastShape(v: unknown): v is BeachForecast {
+  if (!isObject(v)) return false;
+  const marine = v["marine"];
+  return typeof v["beachId"] === "string" && typeof v["fetchedAt"] === "string"
+    && isObject(marine) && (marine["state"] === "ok" || marine["state"] === "far" || marine["state"] === "missing")
+    && Array.isArray(v["days"]) && v["days"].every(isDayShape);
+}
+
+/** What goes into localStorage: the forecast under a version number. */
+export const serializeForecast = (forecast: BeachForecast): string => JSON.stringify({ version: CACHE_VERSION, forecast });
+
+/** The stored forecast for this beach, or null when there is none, it has another version, or its shape is wrong. */
+export function parseCachedForecast(raw: string | null, beachId: string): BeachForecast | null {
+  if (raw === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObject(parsed) || parsed["version"] !== CACHE_VERSION) return null;
+    const forecast = parsed["forecast"];
+    return isForecastShape(forecast) && forecast.beachId === beachId ? forecast : null;
+  } catch {
+    return null;
+  }
 }
 
 function readCachedForecast(beachId: string): BeachForecast | null {
   const raw = readStore(KEYS.forecast);
-  if (raw === null) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isForecastShape(parsed) && parsed.beachId === beachId ? parsed : null;
-  } catch {
-    return null;
+  const forecast = parseCachedForecast(raw, beachId);
+  if (raw !== null && forecast === null) {
+    try {
+      const old: unknown = JSON.parse(raw);
+      // An old, unversioned or damaged entry is removed; another beach's current entry is left for that beach.
+      if (!isObject(old) || old["version"] !== CACHE_VERSION) writeStore(KEYS.forecast, null);
+    } catch {
+      writeStore(KEYS.forecast, null);
+    }
   }
+  return forecast;
 }
 
 // ─── loading ───
@@ -121,7 +166,7 @@ export async function load(manual: boolean): Promise<void> {
     const forecast = await loadStamped(beach, mine.signal);
     if (controller !== mine) return;
     clearTimeout(slowTimer);
-    writeStore(KEYS.forecast, JSON.stringify(forecast));
+    writeStore(KEYS.forecast, serializeForecast(forecast));
     set({ forecast, loading: false, slow: false, errorKind: null, online: navigator.onLine, justRefreshed: manual });
     if (manual) {
       clearTimeout(doneTimer);

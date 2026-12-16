@@ -15,7 +15,8 @@
 //
 // Nothing from the console is drawn until GET /api/agents answers 200 (console-flows §3). The server decides; the page never
 // reads a role. Imports stay inside deny-listed paths (review F-01): src/console, src/auth (lazy), src/types/console.ts,
-// src/pwa, and the deny-listed shared modules src/ui/{shell,dom,copy,sheet,links}.ts, plus JSON copy and CSS.
+// src/pwa, Remy's sign-in view src/ui/auth/**, and the deny-listed shared modules src/ui/{shell,dom,copy,sheet,links}.ts,
+// plus JSON copy and CSS. tests/unit/security/entry-import-graph.test.ts walks this graph.
 import type { AgentsResponse, AgentSummary } from "../types/console.ts";
 import { holdUpdatePrompt } from "../pwa/register.ts";
 import { t } from "../ui/copy.ts";
@@ -23,7 +24,7 @@ import { h } from "../ui/dom.ts";
 import { createSheet } from "../ui/sheet.ts";
 import { createApi, type Api, type Failure } from "./api.ts";
 import { ta, tc } from "./copy.ts";
-import { loadAuth, mountShell, mountSignInView, type AuthModule, type Shell } from "./ports.ts";
+import { loadAuth, mountAuthView, mountShell, type AuthModule, type AuthViewHandle, type Shell } from "./ports.ts";
 import { banner, button, type Ctx, type View } from "./ui.ts";
 import { agentsView } from "./views/agents.ts";
 import { chatView, type ChatView } from "./views/chat.ts";
@@ -51,13 +52,19 @@ export async function startConsole(): Promise<void> {
   const holds = new Set<string>();
   let listening: (() => void) | null = null;
   let sawSignedOut = false;
+  let signIn: AuthViewHandle | null = null;
 
+  // No onAccount: the Account sheet stays out of the console's module graph (review F-01). Sign out lives on the gate screens.
   const shell: Shell = mountShell({
     current: "agents",
     title: tc("console.title"),
     wide: true,
     sunlight: false,
-    hasDraft: () => [...chats.values()].some((c) => c.hasDraft()),
+    // The update prompt warns that a reload clears what is typed: a chat draft, an open job or revise sheet, an Approve in flight.
+    hasDraft: () =>
+      [...chats.values()].some((c) => c.hasDraft()) ||
+      [...document.querySelectorAll<HTMLTextAreaElement>("dialog[open] textarea")].some((t) => t.value.trim() !== "") ||
+      holds.has("approve"),
   });
   const root = h("div", { class: "stack" });
   shell.main.append(root);
@@ -76,6 +83,8 @@ export async function startConsole(): Promise<void> {
   const leaveView = () => {
     current?.dispose?.();
     current = null;
+    signIn?.destroy();
+    signIn = null;
   };
   const show = (nodes: readonly Node[], focus: HTMLElement | null, title: string) => {
     leaveView();
@@ -93,16 +102,24 @@ export async function startConsole(): Promise<void> {
     show([card(h("div", { class: "skeleton" }), h("div", { class: "skeleton" }), h("p", { role: "status", class: "auth-status" }, ta("auth.status.checking")))], null, tc("console.title"));
   }
 
+  /** Signed out: Remy's sign-in view as the page (its own h1, intro and "Back to the forecast"). Expired: our h1 and the panel,
+   *  then the same view in a card under an h2. Either way a successful sign-in goes back through GET /api/agents. */
   function signInCard(expired: boolean): void {
     if (!auth) return showUnavailable();
-    phase = expired ? "expired" : "signed-out";
-    const view = mountSignInView({ auth, heading: expired ? "h2" : "h1", intro: ta("auth.console.signInPrompt"), next: NEXT, onSignedIn: () => void openConsole() });
+    const host = h("div", { class: "card auth-card stack", "data-testid": "console-signin" });
+    const onSignedIn = () => void openConsole();
     if (expired) {
       const title = h("h1", { tabindex: "-1" }, ta("auth.expired.title"));
-      show([banner("warn", null, [title, ta("auth.expired.body")], { role: "alert" }), card(view.element, backToForecast())], title, ta("auth.expired.title"));
+      const subhead = h("h2", { class: "card__title" });
+      const form = h("div", { class: "stack" });
+      host.append(subhead, form);
+      show([banner("warn", null, [title, ta("auth.expired.body")], { role: "alert" }), host, backToForecast()], title, ta("auth.expired.title"));
+      phase = "expired";
+      signIn = mountAuthView({ host: form, placement: "sheet", heading: subhead, intro: "console", next: NEXT, onSignedIn, onBack: () => location.assign("/") });
     } else {
-      show([card(view.element, backToForecast())], null, ta("auth.signIn.title"));
-      view.focus();
+      show([host], null, ta("auth.signIn.title"));
+      phase = "signed-out";
+      signIn = mountAuthView({ host, placement: "page", intro: "console", next: NEXT, onSignedIn, onBack: () => location.assign("/") });
     }
   }
 
@@ -162,13 +179,18 @@ export async function startConsole(): Promise<void> {
 
   // ─── Re-auth (Approve and the credit baseline) ───────────────────────────
 
+  /** "Confirm it's you" (auth-flows §4.7): the sheet keeps its own title; the view's headings are an h3 under it. Resolves true
+   *  after a fresh password sign-in, false when cancelled. The caller never re-sends Approve: the lead taps it again. */
   function reauth(opener: HTMLElement | null): Promise<boolean> {
     return new Promise((resolve) => {
       if (!auth) return resolve(false);
       let done = false;
       const sheet = createSheet(ta("auth.reauth.title"));
-      const view = mountSignInView({
-        auth, heading: null, intro: null, next: NEXT,
+      sheet.dialog.dataset.testid = "console-reauth";
+      const subhead = h("h3", { class: "card__title" });
+      const form = h("div", { class: "stack" });
+      const view = mountAuthView({
+        host: form, placement: "sheet", heading: subhead, next: NEXT,
         onSignedIn: () => {
           done = true;
           sheet.close();
@@ -176,8 +198,11 @@ export async function startConsole(): Promise<void> {
       });
       const cancel = button(ta("auth.action.cancel"));
       cancel.addEventListener("click", () => sheet.close());
-      sheet.body.append(h("p", {}, ta("auth.reauth.body")), view.element, h("div", { class: "cluster" }, cancel));
-      sheet.onClose(() => resolve(done));
+      sheet.body.append(h("p", {}, ta("auth.reauth.body")), subhead, form, h("div", { class: "cluster" }, cancel));
+      sheet.onClose(() => {
+        view.destroy();
+        resolve(done);
+      });
       sheet.open(opener);
     });
   }

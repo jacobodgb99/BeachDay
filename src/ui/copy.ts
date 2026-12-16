@@ -4,14 +4,13 @@
 // fails the build's test run first).
 import auth from "../copy/auth.en.json";
 import en from "../copy/en.json";
-import { PENDING } from "./copy-pending.ts";
 
 export interface Deck {
   readonly [key: string]: unknown;
 }
 export type Vars = Readonly<Record<string, string | number>>;
 
-export const decks = { en: en as Deck, auth: auth as Deck, pending: PENDING as Deck };
+export const decks = { en: en as Deck, auth: auth as Deck };
 
 function raw(deck: Deck, key: string): string | null {
   const entry = deck[key];
@@ -37,10 +36,9 @@ export function tIn(deck: Deck, key: string, vars?: Vars): string {
   return fill(literal(deck, key), vars);
 }
 
-/** Forecast, shell, install and update copy (src/copy/en.json), then the pending keys (see copy-pending.ts). */
+/** Forecast, shell, install and update copy (src/copy/en.json). */
 export function t(key: string, vars?: Vars): string {
-  const deck = raw(en as Deck, key) !== null ? (en as Deck) : (PENDING as Deck);
-  return tIn(deck, key, vars);
+  return tIn(en as Deck, key, vars);
 }
 
 /** Sign-in copy (src/copy/auth.en.json). */
