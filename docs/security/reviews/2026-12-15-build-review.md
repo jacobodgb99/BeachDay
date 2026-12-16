@@ -181,6 +181,12 @@ Checks run (2026-12-16, Node 22):
 
 Not run: Playwright, and a production build and `curl -I` on Netlify.
 
+**F-10 update (2026-12-16, orchestrator decision):**
+- **Done by Ward:** `src/ui/tokens.css`, `src/copy/console.en.json` and `src/copy/auth.en.json` are now on DENY in `allowlist.ts`. Sable and Wren change them through git only.
+- **Side effect:** the folder `src/copy` is now denied as a path, because it holds denied files. Agents can still edit files inside it.
+- **Still open:** `en.json` remains agent-editable as a recorded residual (console rules §3). Tess is extending the graph test to CSS and JSON.
+- **Tests:** `npx vitest run tests/unit/security tests/unit/functions`, 547 passed.
+
 ## Sources
 - Netlify, Functions environment variables (runtime variables): <https://docs.netlify.com/build/functions/environment-variables/>
 - OWASP LLM Prompt Injection Prevention Cheat Sheet: <https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html>

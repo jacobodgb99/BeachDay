@@ -89,6 +89,8 @@ describe("paths: the deny list (console rules §3), deny wins over allow", () =>
     // the rest of the auth/console page graph (F-01): JS/TS modules and image assets
     "src/ui/appearance.ts", "src/ui/copy-pending.ts", "src/ui/copy.ts", "src/ui/dom.ts", "src/ui/links.ts", "src/ui/sheet.ts",
     "src/ui/shell.ts", "src/ui/assets/icons.svg", "src/ui/assets/google-g.svg", "src/ui/Shell.ts",
+    // console and sign-in style and copy (F-10): they decide how flags, diffs and the Approve wording look
+    "src/ui/tokens.css", "src/copy/console.en.json", "src/copy/auth.en.json", "src/UI/Tokens.css", "src/copy/Console.en.json",
     "auth/index.html", "auth/confirm/index.html", "supabase/migrations/0001_profiles.sql", "src/types/auth.ts",
     "src/types/console.ts",
     // the rules and their tests
@@ -123,9 +125,10 @@ describe("paths: what agents may change", () => {
     "README.md", "src/ui/.eslintrc.json", "src/ui/a.b.c.ts", "src/ui/_partial.ts", "src/ui/-x.ts",
   ])("%s is allowed", path => expect(checkPath(path)).toBeNull());
 
-  test("JSON copy and CSS on the auth page graph stay agent-editable (orchestrator decision on F-01)", () => {
-    for (const p of ["src/copy/auth.en.json", "src/copy/en.json", "src/ui/auth.css", "src/ui/tokens.css", "src/ui/forecast/view.ts", "src/ui/assets/sun.svg"])
+  test("other JSON copy and CSS stay agent-editable; the console and auth decks and tokens.css do not (F-01, F-10)", () => {
+    for (const p of ["src/copy/en.json", "src/copy/pages.en.json", "src/ui/auth.css", "src/ui/forecast/forecast.css", "src/ui/forecast/view.ts", "src/ui/assets/sun.svg"])
       expect(checkPath(p), p).toBeNull();
+    for (const p of ["src/ui/tokens.css", "src/copy/console.en.json", "src/copy/auth.en.json"]) expect(checkPath(p), p).toBe("path_denied");
     expect(checkPath("src/ui/auth/auth.css")).toBe("path_denied");   // inside the denied sign-in folder
   });
 
@@ -154,8 +157,9 @@ describe("paths: folders that hold denied paths are denied (Juno, wave 3)", () =
   test.each(["src/auth/", "docs/security/", "src/types/"])("%s with a trailing slash is refused", path =>
     expect(checkPath(path)).toBe("path_not_normalised"));
   test("folders that hold no denied path stay allowed", () => {
-    for (const p of ["src/ui/forecast", "src/score", "src/api", "src/copy", "public/data", "public/icons", "tests/e2e", "tests/unit/score", "docs/design", "docs/plan"])
+    for (const p of ["src/ui/forecast", "src/score", "src/api", "public/data", "public/icons", "tests/e2e", "tests/unit/score", "docs/design", "docs/plan"])
       expect(checkPath(p), p).toBeNull();
+    expect(checkPath("src/copy"), "src/copy now holds the F-10 decks").toBe("path_denied");
   });
   test("every DENY folder glob also denies the folder itself", () => {
     let n = 0;

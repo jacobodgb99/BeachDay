@@ -75,13 +75,17 @@ export const DENY: readonly string[] = [
   // entry for the /auth/ pages (review D5).
   "src/auth/**", "auth/**", "supabase/**",
   // The sign-in screens: auth/index.html loads src/ui/auth/landing.ts, which handles ?code=, token_hash and the
-  // recovery session (wave-3 review F-01). The rest of that page's import graph is still agent-editable: see F-01.
+  // recovery session (wave-3 review F-01).
   "src/ui/auth/**",
   // Every JS/TS module (and image asset) reachable from auth/index.html or console/index.html (orchestrator decision on
-  // F-01, 2026-12-15; graph computed by an import walk). JSON copy (src/copy/**) and CSS stay agent-editable: they can't
-  // run script, text renders through textContent and the CSP limits CSS. Tess's CI graph test fails if the graph grows.
+  // F-01, 2026-12-15; graph computed by an import walk). Tess's CI graph test fails if the graph grows; since F-10 it walks
+  // CSS and JSON too. en.json (the shared deck) stays agent-editable: a recorded residual, see console rules §3.
   "src/ui/appearance.ts", "src/ui/copy-pending.ts", "src/ui/copy.ts", "src/ui/dom.ts", "src/ui/links.ts", "src/ui/sheet.ts",
   "src/ui/shell.ts", "src/ui/assets/icons.svg", "src/ui/assets/google-g.svg",
+  // The style and copy that decide how the console shows red flags, diffs and the Approve wording, and what the /auth/
+  // pages say (review F-10, orchestrator decision 2026-12-16): CSS can hide a flag or a diff row, copy can relabel one.
+  // Sable (tokens.css) and Wren (the two decks) change these through git only.
+  "src/ui/tokens.css", "src/copy/console.en.json", "src/copy/auth.en.json",
   // The contracts Functions compile against: loosening them weakens the compile-time checks on the guard and routes.
   "src/types/auth.ts", "src/types/console.ts",
   // The rules and the tests that enforce them.
