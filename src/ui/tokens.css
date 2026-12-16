@@ -136,7 +136,7 @@
   /* layout */
   --target-min: 2.75rem;        /* 44 px minimum for every main control */
   --header-h: 3.5rem;           /* 56 px, plus the top safe area */
-  --content-max: 40rem;         /* forecast, auth, info pages */
+  --content-max: 48rem;         /* forecast, auth, info pages. 48 rem (not 40) so the header's brand, four links and Account (about 641 px) fit the same width as the content and line up with it */
   --content-max-wide: 64rem;    /* console on wide screens */
   --prose-max: 42rem;
 
@@ -522,15 +522,17 @@ ul, ol { margin: 0 0 var(--space-3); padding-inline-start: var(--space-6); }
 .site-header {
   position: sticky; inset-block-start: 0; z-index: var(--z-header);
   padding-block-start: env(safe-area-inset-top);
-  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   border-inline: 0; border-block-start: 0; border-radius: 0;
 }
+/* The inner row has the same max width and side padding as .container, so the brand and Account line up
+   with the page content on every page. The console (.container--wide) gets the wide header too. */
 .site-header__inner {
   display: flex; align-items: center; gap: var(--space-3);
   min-block-size: var(--header-h);
-  max-inline-size: var(--content-max-wide); margin-inline: auto;
-  padding-inline: var(--space-4);
+  max-inline-size: var(--content-max); margin-inline: auto;
+  padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
 }
+body:has(.container--wide) .site-header__inner { max-inline-size: var(--content-max-wide); }
 .brand {
   display: inline-flex; align-items: center; gap: var(--space-2);
   min-block-size: var(--target-min);

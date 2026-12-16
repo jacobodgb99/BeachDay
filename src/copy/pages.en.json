@@ -5,7 +5,7 @@
     "case": "sentence",
     "kind": "pages",
     "note": "Content for /how-it-works/, /resources/ and /guide/. Flows and rendering rules: docs/design/ux/info-pages.md. Long-form text has no character budget. Every value is plain text for textContent. Keys under guide.*.code.* and guide.env.* are literal: never fill {placeholders} in them ({{ .Token }} is Supabase template syntax). _structure gives the order; render in that order.",
-    "properNouns": ["Netlify", "GitHub", "Claude", "Anthropic", "Safari", "Share", "Add", "Home", "Screen", "Approve", "South", "Florida", "Palm", "Broward", "Miami-Dade", "Miami", "Météo-France", "Functions", "Free"],
+    "properNouns": ["Netlify", "GitHub", "Claude", "Anthropic", "Safari", "Share", "Add", "Home", "Screen", "Approve", "South", "Florida", "Palm", "Broward", "Miami-Dade", "Miami", "Météo-France", "Functions", "Free", "TypeScript", "Vite", "Vitest", "Playwright"],
     "caseExempt": ["^guide\\.", "^res\\..*\\.title$"]
   },
 
@@ -32,7 +32,8 @@
       { "group": "netlify", "items": ["nlFunctions", "nlFunctionsApi", "nlBackground", "nlBlobs", "nlHeaders", "nlRedirects", "nlEnv", "nlFnEnv", "nlRate", "nlCredits", "nlIgnore", "nlDeploys", "nlToml", "nlDirectory"] },
       { "group": "claude", "items": ["claudeModels", "claudeMessages", "claudeStreaming", "claudeErrors", "claudeRate", "claudeSdk", "claudeSubagents"] },
       { "group": "github", "items": ["ghContents", "ghRefs", "ghCommits", "ghTrees", "ghPat", "ghPatPerms"] },
-      { "group": "design", "items": ["higLayout", "higSheets", "higAlerts", "higWriting", "higAccounts", "wcag", "wcagNew", "wcagAuth", "webdevInstall", "webdevCaching", "webdevSignin", "mdnInstall"] }
+      { "group": "design", "items": ["higLayout", "higSheets", "higAlerts", "higWriting", "higAccounts", "wcag", "wcagNew", "wcagAuth", "webdevInstall", "webdevCaching", "webdevSignin", "mdnInstall"] },
+      { "group": "tools", "items": ["toolTypescript", "toolVite", "toolVitest", "toolPlaywright"] }
     ],
     "guide": [
       { "id": "needs", "intro": true, "steps": 7, "check": true },
@@ -150,6 +151,7 @@
   "res.group.claude.title": { "text": "Claude and the agents", "max": 40 },
   "res.group.github.title": { "text": "GitHub", "max": 40 },
   "res.group.design.title": { "text": "Design, accessibility and installable apps", "max": 56 },
+  "res.group.tools.title": { "text": "Build and test tools", "max": 40 },
 
   "res.repo.title": { "text": "Beach Day on GitHub" },
   "res.repo.url": { "text": "https://github.com/jacobodgb99/BeachDay" },
@@ -365,6 +367,19 @@
   "res.mdnInstall.title": { "text": "MDN: making PWAs installable" },
   "res.mdnInstall.url": { "text": "https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable" },
   "res.mdnInstall.note": { "text": "What a browser needs before it offers to install." },
+
+  "res.toolTypescript.title": { "text": "TypeScript documentation" },
+  "res.toolTypescript.url": { "text": "https://www.typescriptlang.org/docs/" },
+  "res.toolTypescript.note": { "text": "The language the app and its Functions are written in." },
+  "res.toolVite.title": { "text": "Vite: getting started" },
+  "res.toolVite.url": { "text": "https://vite.dev/guide/" },
+  "res.toolVite.note": { "text": "The tool that builds the site you open." },
+  "res.toolVitest.title": { "text": "Vitest: getting started" },
+  "res.toolVitest.url": { "text": "https://vitest.dev/guide/" },
+  "res.toolVitest.note": { "text": "Runs the unit tests for the score and the copy." },
+  "res.toolPlaywright.title": { "text": "Playwright: installation" },
+  "res.toolPlaywright.url": { "text": "https://playwright.dev/docs/intro" },
+  "res.toolPlaywright.note": { "text": "Runs the browser and accessibility tests." },
 
   "guide.needs.title": { "text": "Before you start" },
   "guide.needs.intro": { "text": "You need free accounts at GitHub, Netlify, Supabase and Google Cloud, an Anthropic API key and an email sender for Supabase." },

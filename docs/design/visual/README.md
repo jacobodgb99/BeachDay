@@ -71,7 +71,7 @@ Contrast was designed for the worst backdrop behind glass, not the one on the de
 | Type | `--font-sans`, `--font-mono`, `--text-large-title` 34 px, `--text-title-1` 28, `--text-title-2` 22, `--text-headline` 17 semibold, `--text-body` 17, `--text-callout` 16, `--text-subhead` 15, `--text-footnote` 13, `--text-caption` 12 (smallest), `--text-score` 48, `--text-code` 14; `--lh-*`; `--weight-*` |
 | Space | `--space-1` 4 px, `-2` 8, `-3` 12, `-4` 16, `-5` 20, `-6` 24, `-8` 32, `-10` 40, `-12` 48 (rem) |
 | Shape | `--radius-sm` 10, `--radius-md` 16, `--radius-control` 22 (capsule), `--radius-card` 20, `--radius-lg` 24, `--radius-sheet` 28, `--radius-pill` |
-| Layout | `--target-min` 44 px, `--header-h` 56 px, `--content-max` 40 rem, `--content-max-wide` 64 rem, `--prose-max` 42 rem, `--z-*` |
+| Layout | `--target-min` 44 px, `--header-h` 56 px, `--content-max` 48 rem (was 40; the header row needs about 641 px for brand, four links and Account, and uses the same width as the content), `--content-max-wide` 64 rem, `--prose-max` 42 rem, `--z-*` |
 | Motion | `--motion-fast` 160 ms, `--motion-base` 240, `--motion-sheet` 300, `--motion-fade` 120, `--ease-standard`, `--ease-spring` |
 
 **Type.** System stack only: SF Pro on Apple devices, then `system-ui`, Segoe UI, Roboto. No web fonts, so CSP stays `'self'` and nothing blocks first paint. Sizes are `rem`, so iOS text size and browser zoom scale everything; test at 200 %. Body 17 px, nothing under 12 px, weights 400 to 700 only (never light weights; 500 body in high contrast and sunlight).

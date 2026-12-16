@@ -126,7 +126,7 @@ Each advisory is a block with an icon, a title and a body, in the order thunder,
 | `uv` (value ≥ 8) | `value` < 11: `advisory.uv.title`; ≥ 11: `advisory.uv.extreme.title` | `advisory.uv.body` or `advisory.uv.extreme.body`, `{uv}` = `value` |
 | `fog` | `advisory.fog.title` | `advisory.fog.body` |
 | `marine_missing` | `advisory.marine_missing.title` ("Wave data unavailable for this beach today") | `advisory.marine_missing.body` ("The score uses weather only.") |
-| `marine_far` | `advisory.marine_far.title` ("Wave data is from offshore") | `advisory.marine_far.body`, `{mi}` = `value` km × 0.621, rounded. Says the ocean spot is far and that waves there are often higher than at the beach. |
+| `marine_far` | `advisory.marine_far.title` ("Wave data is from offshore") | `advisory.marine_far.body`, `{mi}` = `value` km × 0.621, rounded. Says the ocean spot is far and that waves there may differ from the beach (changed 2026-12-16: the data doesn't show that they are higher, Isobel's review). |
 
 The two marine notes use the quiet "info" style, not the warning style: they are not a danger.
 Every warning says what to do (the thunder, heat and UV bodies do). The thunder text is the fixed safety line from `ux-content-design`.
@@ -216,7 +216,7 @@ Rules:
 | `MarineSource.state` | Score | Note |
 |---|---|---|
 | `ok` | Uses waves and water | `marine.source` footnote |
-| `far` (more than about 10 km) | Uses waves and water (Isobel's default `farMarine: "use"`) | Show the data **and** `advisory.marine_far.*` with the distance in miles and the "often higher than at the beach" note |
+| `far` (more than about 10 km) | Uses waves and water (Isobel's default `farMarine: "use"`) | Show the data **and** `advisory.marine_far.*` with the distance in miles and the "may differ from the beach" note |
 | `missing` | Uses weather only | `advisory.marine_missing.*` ("Wave data unavailable"). Also shown if marine is on but no hour had data. |
 
 The wave and water lines never appear when `marineUsed` is false. If the code later switches to `farMarine: "drop"`, the far note needs a new body ("not in the score"); ask Wren.

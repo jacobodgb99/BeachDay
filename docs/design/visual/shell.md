@@ -23,7 +23,7 @@ Owner: Sable. Build: Remy (every page), Otto (console). Flows, copy and the Acco
 ```
 
 - `body.page` is a flex column at least one screen tall, so the footer sits at the bottom of short pages. `main` grows; it gets `padding-block` from `.page > main` and `padding-inline` (with safe areas) from `.container`.
-- `.container` is 40 rem wide (forecast, auth, info). The console uses `.container.container--wide` (64 rem) and `.console-layout`.
+- `.container` is 48 rem wide (forecast, auth, info). The console uses `.container.container--wide` (64 rem) and `.console-layout`. `.site-header__inner` has the same max width and side padding as `.container` (wide when the page contains `.container--wide`), so the brand and Account sit on the content edges. 48 rem, not 40: brand, four links and Account need about 641 px (peer review, wave 3).
 - `viewport-fit=cover` is required, otherwise the `env(safe-area-inset-*)` values are 0 in the installed app. With it, the header pads under the status bar and the footer clears the home indicator.
 - Sunlight mode also updates the `theme-color` metas to `#ffffff` (Remy, with the switch).
 
