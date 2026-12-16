@@ -195,7 +195,7 @@ These pages are static, so there is no loading or error state for the content. T
 - **Ward:** please read the guide's security step and the env table once for accuracy against `docs/security/**`.
 - Spanish is not written. These pages are long-form; plan the translation by section.
 
-## 9. Decision: JavaScript off (AC-I9), 2026-12-16 (Wren; the lead may overrule)
+## 9. Decision: JavaScript off (AC-I9), 2026-12-16 (Wren; accepted by the lead 2026-12-16)
 
 **Accepted for this build: the info pages need JavaScript.** Reasons:
 - The forecast, the app's main job, cannot work without script (D-001: the browser calls Open-Meteo), so a no-script reader has no use for the app anyway.

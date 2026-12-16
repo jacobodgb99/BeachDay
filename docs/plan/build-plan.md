@@ -60,7 +60,7 @@ The user chose a lean finish, so these are left open, plus:
 - Remy's leftover polish: hard-coded strings in chart.ts and format.ts, note-line wrap, the Hourly details chevron, v2 screenshots.
 - Sable: check the console visually at the 48rem width.
 - Penny: `curl -I` after the deploy for `sw.js` no-cache and `/console/*` no-store.
-- Lead: accept the JS-off waiver (AC-I9, `<noscript>` only).
+- Lead accepted the JS-off waiver on 2026-12-16 (AC-I9: a `<noscript>` message only; see docs/design/ux/info-pages.md §9).
 
 Fixed by the orchestrator in the lean finish:
 - The reset email-limit answer moved to `src/auth/api.ts`, so the per-IP limit stays an error.
